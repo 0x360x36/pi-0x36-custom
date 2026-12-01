@@ -4,3 +4,4 @@ package-lock.json
 .space/
 .jspace/
 .env
+.DS_Store
