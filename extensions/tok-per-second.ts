@@ -56,6 +56,8 @@ export function truncateToWidth(
 
 const CHARS_PER_TOKEN = 4;
 const MIN_ELAPSED_MS = 500;
+// hueco entre deltas que todavía cuenta como generación activa (un tick de red, no una tool)
+const IDLE_GAP_MS = 300;
 const THROTTLE_MS = 100;
 const GRADIENT_GREEN_AT = 50;
 const GRADIENT_CYAN_AT = 100;
@@ -78,6 +80,16 @@ export function sessionAverage(
 
 export function tokensFromChars(chars: number): number {
 	return chars / CHARS_PER_TOKEN;
+}
+
+// solo el hueco entre deltas de generación continua suma al elapsed: tras una
+// tool el gap es grande y no debe diluir el tok/s
+export function accumulateActiveMs(
+	activeMs: number,
+	gapMs: number,
+	idleGapMs = IDLE_GAP_MS,
+): number {
+	return gapMs <= idleGapMs ? activeMs + gapMs : activeMs;
 }
 
 // ponytail: linear RGB lerp, O(1). Escala 0→50 rojo→verde, 50→100 verde→cyan.
@@ -132,11 +144,14 @@ function formatCwdForFooter(cwd: string, home: string | undefined): string {
 }
 
 export default function (pi: ExtensionAPI) {
-	let streaming = false;
+	let streaming = false; // hay un turno abierto (incluye tool execution)
 	let chars = 0;
 	let startTime = 0;
 	let lastPaint = 0;
-	let lastDeltaAt = 0; // último delta recibido — el tiempo muerto (tok/s 0) no cuenta para el avg
+	// el elapsed solo acumula tiempo con deltas: el turno abarca también la
+	// ejecución de tools y ahí tok/s debe quedarse quieto, no desplomarse
+	let activeMs = 0;
+	let lastDeltaAt = 0;
 	let cumTokens = 0;
 	let cumTimeMs = 0;
 	let maxTokPerSec = 0;
@@ -435,17 +450,15 @@ export default function (pi: ExtensionAPI) {
 					const statsLineColored = dimStatsLeft + dimRemainder;
 
 					// --- línea 3: tok/s bajo el modelo, alineado a la derecha ---
-					let live = 0;
-					if (streaming) {
-						const elapsed = performance.now() - startTime;
-						if (elapsed >= MIN_ELAPSED_MS) live = estimateTokPerSec(chars, elapsed);
-					}
+					// durante tools / red sin deltas el elapsed se congela → live se mantiene
+					const elapsed = activeMs;
+					const live =
+						elapsed >= MIN_ELAPSED_MS ? estimateTokPerSec(chars, elapsed) : 0;
 					const avg = sessionAverage(
 						cumTokens,
 						cumTimeMs,
-						streaming ? tokensFromChars(chars) : 0,
-						// solo tiempo con generación activa: si el modelo está parado (tok/s 0) no baja el avg
-						streaming ? lastDeltaAt - startTime : 0,
+						tokensFromChars(chars),
+						activeMs,
 					);
 					const tokLine =
 						`${theme.fg("dim", "tok/s ")}${gradientFg(live.toFixed(1), live)}` +
@@ -479,6 +492,7 @@ export default function (pi: ExtensionAPI) {
 		chars = 0;
 		startTime = 0;
 		lastPaint = 0;
+		activeMs = 0;
 		lastDeltaAt = 0;
 		installFooter(ctx);
 		ensureDirtyPoller();
@@ -492,6 +506,7 @@ export default function (pi: ExtensionAPI) {
 		chars = 0;
 		startTime = performance.now();
 		lastPaint = 0;
+		activeMs = 0;
 		lastDeltaAt = startTime;
 		requestRender();
 	});
@@ -509,10 +524,14 @@ export default function (pi: ExtensionAPI) {
 			return;
 		chars += ev.delta.length;
 		const now = performance.now();
+		// el hueco hasta el delta anterior solo cuenta si fue generación continua:
+		// tras una tool el gap es grande y no debe diluir el tok/s
+		const gap = now - lastDeltaAt;
+		activeMs = accumulateActiveMs(activeMs, gap);
 		lastDeltaAt = now;
-		if (now - startTime < MIN_ELAPSED_MS || now - lastPaint < THROTTLE_MS) return;
+		if (activeMs < MIN_ELAPSED_MS || now - lastPaint < THROTTLE_MS) return;
 		lastPaint = now;
-		const tokPerSec = estimateTokPerSec(chars, now - startTime);
+		const tokPerSec = estimateTokPerSec(chars, activeMs);
 		if (tokPerSec > maxTokPerSec) maxTokPerSec = tokPerSec;
 		requestRender();
 	});
@@ -520,8 +539,8 @@ export default function (pi: ExtensionAPI) {
 	pi.on("turn_end", () => {
 		streaming = false;
 		cumTokens += tokensFromChars(chars);
-		// misma ventana activa que el avg en vivo: el idle final (tok/s 0) no se acumula
-		cumTimeMs += lastDeltaAt - startTime;
+		// misma ventana activa que el avg en vivo: tools y idle final no se acumulan
+		cumTimeMs += activeMs;
 		requestRender();
 	});
 
