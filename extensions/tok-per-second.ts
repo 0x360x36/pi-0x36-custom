@@ -55,9 +55,12 @@ export function truncateToWidth(
 }
 
 const CHARS_PER_TOKEN = 4;
-const MIN_ELAPSED_MS = 500;
+// ventana mínima de medida: con 300ms un solo burst daba 2000+ tok/s falsos
+const MIN_ELAPSED_MS = 800;
 // hueco entre deltas que todavía cuenta como generación activa (un tick de red, no una tool)
-const IDLE_GAP_MS = 300;
+const IDLE_GAP_MS = 600;
+// techo de plausibilidad: por encima de esto es un burst, no generación continua
+const MAX_TOK_PER_SEC = 500;
 const THROTTLE_MS = 100;
 const GRADIENT_GREEN_AT = 50;
 const GRADIENT_CYAN_AT = 100;
@@ -532,7 +535,9 @@ export default function (pi: ExtensionAPI) {
 		if (activeMs < MIN_ELAPSED_MS || now - lastPaint < THROTTLE_MS) return;
 		lastPaint = now;
 		const tokPerSec = estimateTokPerSec(chars, activeMs);
-		if (tokPerSec > maxTokPerSec) maxTokPerSec = tokPerSec;
+		// el max nunca baja: un burst corto (un bloque de golpe) no puede fijar el pico
+		if (tokPerSec >= maxTokPerSec && tokPerSec <= MAX_TOK_PER_SEC)
+			maxTokPerSec = tokPerSec;
 		requestRender();
 	});
 

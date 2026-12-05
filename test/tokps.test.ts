@@ -21,9 +21,13 @@ assert.equal(sessionAverage(0, 0, 0, 0), 0);
 // elapsed activo: gaps continuos suman, el hueco por tool execution no
 assert.equal(accumulateActiveMs(0, 50), 50);
 assert.equal(accumulateActiveMs(1000, 300), 1300);
-assert.equal(accumulateActiveMs(1000, 301), 1000); // gap > IDLE_GAP_MS = tool corriendo
+assert.equal(accumulateActiveMs(1000, 600), 1600);
+assert.equal(accumulateActiveMs(1000, 601), 1000); // gap > IDLE_GAP_MS = tool corriendo
 assert.equal(accumulateActiveMs(1000, 30_000), 1000); // tool de 30s no diluye el tok/s
 // 400 tokens en 4s activos + 60s de tool → 100 tok/s, no 6.7
 assert.equal(estimateTokPerSec(1600, accumulateActiveMs(4000, 60_000)), 100);
 
+// un tick de red (<600ms) sigue siendo generación; un silencio de 1s no
+assert.equal(accumulateActiveMs(1000, 599), 1599);
+assert.equal(accumulateActiveMs(1000, 1000), 1000);
 console.log("tokps: all checks passed");
