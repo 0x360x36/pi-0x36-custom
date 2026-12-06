@@ -29,7 +29,7 @@ import {
 	getDirSize,
 	sizeGradientFg,
 } from "./lib/dir-size.ts";
-import { fetchExternalIp, IP_POLL_MS } from "./lib/external-ip.ts";
+import { fetchExternalIp, flagEmoji, IP_POLL_MS, type IpInfo } from "./lib/external-ip.ts";
 
 // ponytail: helpers inline para no depender de pi-tui en tests (strip ANSI + truncate simple, O(n))
 export function stripAnsi(s: string): string {
@@ -167,7 +167,7 @@ export default function (pi: ExtensionAPI) {
 	let dirBytes: number | null = null;
 	let dirPollTimer: ReturnType<typeof setInterval> | null = null;
 	let dirInFlight = false;
-	let externalIp: string | null = null;
+	let externalIp: IpInfo | null = null;
 	let ipPollTimer: ReturnType<typeof setInterval> | null = null;
 	let ipInFlight = false;
 
@@ -188,7 +188,9 @@ export default function (pi: ExtensionAPI) {
 		try {
 			dirBytes = await getDirSize(liveCtx.cwd);
 			requestRender();
-		} catch {}
+		} catch {
+			// el footer nunca debe romper la UI; sin tamaño simplemente no se pinta
+		}
 		dirInFlight = false;
 	};
 
@@ -210,7 +212,9 @@ export default function (pi: ExtensionAPI) {
 		try {
 			externalIp = await fetchExternalIp();
 			requestRender();
-		} catch {}
+		} catch {
+			// idem: si falla la consulta, la línea 3 queda sin IP/bandera
+		}
 		ipInFlight = false;
 	};
 
@@ -468,9 +472,14 @@ export default function (pi: ExtensionAPI) {
 						`${theme.fg("dim", "  max ")}${gradientFg(maxTokPerSec.toFixed(1), maxTokPerSec)}` +
 						`${theme.fg("dim", "  avg ")}${gradientFg(avg.toFixed(1), avg)}`;
 					const tokLineWidth = visibleWidth(tokLine);
-					// línea 3: 🌐 IP a la izquierda (bajo el consumo), tok/s a la derecha.
-					// Si no caben juntas, gana tok/s.
-					const ipSeg = externalIp ? theme.fg("dim", `🌐 ${externalIp}`) : "";
+					// línea 3: bandera del país de la IP a la izquierda (bajo el consumo), tok/s a la derecha.
+					// Si no caben juntas, gana tok/s. Sin país queda el 🌐 genérico.
+					const ipSeg = externalIp
+						? theme.fg(
+								"dim",
+								`${flagEmoji(externalIp.countryCode) ?? "🌐"} ${externalIp.ip}`,
+							)
+						: "";
 					const ipWidth = visibleWidth(ipSeg);
 					const line3 =
 						ipSeg && ipWidth + 2 + tokLineWidth <= width

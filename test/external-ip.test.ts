@@ -1,5 +1,12 @@
 import assert from "node:assert";
-import { fetchExternalIp, IP_PROVIDERS, parseIp, type FetchLike } from "../extensions/lib/external-ip.ts";
+import {
+	fetchExternalIp,
+	flagEmoji,
+	IP_PROVIDER,
+	parseIp,
+	parseIpInfo,
+	type FetchLike,
+} from "../extensions/lib/external-ip.ts";
 
 // parseIp — IPv4/IPv6 con espacios/saltos; rechaza HTML/basura
 assert.equal(parseIp("203.0.113.7\n"), "203.0.113.7");
@@ -9,30 +16,46 @@ assert.equal(parseIp(""), null);
 assert.equal(parseIp("999.1.1.1"), null);
 assert.equal(parseIp("<html>nginx</html>"), null);
 
-// fetchExternalIp — primer proveedor 503, el fallback responde (fetch falso, sin red)
-const calls: string[] = [];
-const fake: FetchLike = (url) => {
-	calls.push(url);
-	if (url === IP_PROVIDERS[0])
-		return Promise.resolve({ ok: false, status: 503, text: async () => "" });
-	return Promise.resolve({ ok: true, status: 200, text: async () => "198.51.100.9\n" });
-};
-assert.equal(await fetchExternalIp(fake), "198.51.100.9");
-assert.deepEqual(calls, [IP_PROVIDERS[0], IP_PROVIDERS[1]]);
+// flagEmoji — dos regional indicators; sin país válido devuelve null
+assert.equal(flagEmoji("CL"), "🇨🇱");
+assert.equal(flagEmoji("cl"), "🇨🇱");
+assert.equal(flagEmoji(null), null);
+assert.equal(flagEmoji(""), null);
+assert.equal(flagEmoji("X"), null);
+assert.equal(flagEmoji("CHL"), null);
 
-// proveedor que lanza (timeout/red) → también cae al siguiente
-const throwing: FetchLike = (url) =>
-	url === IP_PROVIDERS[0]
-		? Promise.reject(new Error("timeout"))
-		: Promise.resolve({ ok: true, status: 200, text: async () => "203.0.113.5" });
-assert.equal(await fetchExternalIp(throwing), "203.0.113.5");
+// parseIpInfo — éxito / fallo / sin país / basura
+assert.deepEqual(
+	parseIpInfo('{"status":"success","countryCode":"CL","query":"191.113.62.35"}'),
+	{ ip: "191.113.62.35", countryCode: "CL" },
+);
+assert.deepEqual(
+	parseIpInfo('{"status":"success","countryCode":null,"query":"2001:db8::1"}'),
+	{ ip: "2001:db8::1", countryCode: null },
+);
+assert.equal(parseIpInfo('{"status":"fail","message":"private range"}'), null);
+assert.equal(parseIpInfo('{"status":"success","query":"not-an-ip"}'), null);
+assert.equal(parseIpInfo("<html>nginx</html>"), null);
+assert.equal(parseIpInfo("null"), null);
 
-// respuesta no-IP en todos → throw
+// fetchExternalIp — 503 y JSON inválido → throw (fetch falso, sin red)
+const boom: FetchLike = async () => ({ ok: false, status: 503, text: async () => "" });
+await assert.rejects(() => fetchExternalIp(boom));
 await assert.rejects(() =>
 	fetchExternalIp(async () => ({ ok: true, status: 200, text: async () => "<html>" })),
 );
 
-// lista de proveedores vacía → throw (no cuelga)
-await assert.rejects(() => fetchExternalIp(fake, []));
+// ip + país en el mismo request; la URL consultada es la del proveedor
+const calls: string[] = [];
+const fake: FetchLike = (url) => {
+	calls.push(url);
+	return Promise.resolve({
+		ok: true,
+		status: 200,
+		text: async () => '{"status":"success","countryCode":"CL","query":"198.51.100.9"}',
+	});
+};
+assert.deepEqual(await fetchExternalIp(fake), { ip: "198.51.100.9", countryCode: "CL" });
+assert.deepEqual(calls, [IP_PROVIDER]);
 
 console.log("external-ip: all checks passed");
