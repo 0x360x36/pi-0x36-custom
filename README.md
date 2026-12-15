@@ -6,6 +6,8 @@
 
 | Path | Type | What it does |
 |---|---|---|
+| `extensions/exec-time.ts` | extension | **Tiempos de ejecución en la última línea del footer**: `⏱ resp 12.3s  tools 4.5s  total 16.8s` — acumulado por sesión y en vivo mientras corre. `resp` = espera del proveedor + streaming (turn_start → message_end del asistente), `tools` = suma de `durationMs` de las herramientas, `total` = runs del agente (agent_start → agent_end). Usa `ctx.ui.setStatus("exec-time", …)`; el footer de `tok-per-second` pinta los statuses de extensiones como última línea. |
+| `extensions/lib/exec-time.ts` | lib | Helpers puros `formatDuration` y máquina de estados `ExecTimer` (`start/end` de run, turno y tool; `snapshot(now)` en vivo; `reset`), testables con timestamps inyectados. |
 | `extensions/tok-per-second.ts` | extension | Replaces the footer with a live `tok/s` indicator: **live / max / avg** tokens per second under the model name, colored by a red → green → cyan gradient (`0` → `50` → `100+` tok/s). Replicates the native footer (pwd + git branch + session, usage stats, context %, model) and adds the tok/s line right-aligned below it. La línea pwd muestra `[±branch]` en tiempo real + **tamaño del directorio a la derecha del estado de git** `📦 1.23 GB` con **gradiente blanco→rojo 0–5 GB** (`0 GB #ffffff` → `5 GB #ff0000`, poll cada 15s via `du -sb`→`-sk`→fallback). La **IP pública** va en la línea de tok/s, a la izquierda y bajo la info de consumo, con la **bandera del país de la IP**: `🇨🇱 191.113.48.133` (poll cada 5 min via `ip-api.com`, que devuelve IP + país en un solo request). |
 | `extensions/dir-size.ts` | extension | Tamaño del directorio donde se abrió pi en **GB/MB/KB** (auto escala 1024, gradiente **blanco→rojo 0–5 GB**). Provee comandos `/du [ruta] [--gb\|--mb\|--kb\|--bytes\|-h]` y aliases `/dir-size`, `/tamaño` (`ej: /du --gigas`, `/du ./dist --mb`) + tool `dir_size` para “¿cuánto pesa?”. El **render visual** está integrado en el footer de `tok-per-second` a la derecha del estado de git `📦 1.23 GB` (poll cada 15s `du -sb`→`-sk`→fallback). |
 | `extensions/lib/dir-size.ts` | lib | Helpers puros `formatBytes`/`parseDuArgs`/`getDirSize`/`formatCwdShort`/`sizeGradientRgb` para `dir-size` (testable sin TUI, gradiente blanco→rojo). |
@@ -18,6 +20,7 @@
 | `extensions/lib/retry-no-stop-reason.ts` | lib | Helper puro `isMissingStopReason` (razones terminales completas de pi: `stop`, `toolUse`, `error`, `aborted`, `deferred`; `length` y las desconocidas cuentan como reintentables) y `MAX_RETRIES`. |
 | `prompts/expoc.md` | prompt template | Builds an exploit / PoC for a given CVE: recon via web search, root-cause analysis from patch diffs, primitive mapping, and minimal trigger payload. |
 | `prompts/threat.md` | prompt template | Threat-intel search for a CVE: targeted industries, attacked countries (ISO-3166), and exploit/PoC references with source URLs. |
+| `test/exec-time.test.ts` | test | Self-check de `formatDuration`/`ExecTimer` y del wiring de eventos de `exec-time` con pi/ctx falsos (`node test/exec-time.test.ts`). |
 | `test/tokps.test.ts` | test | Assert-based self-check for the tok/s math (`node test/tokps.test.ts`). |
 | `test/branch-status.test.ts` | test | Assert-based self-check for the footer branch segment (`node test/branch-status.test.ts`). |
 | `test/dir-size.test.ts` | test | Assert-based self-check para `formatBytes`/`parseDuArgs`/`getDirSize` (`node test/dir-size.test.ts`). |
@@ -60,6 +63,7 @@ Verify with `pi list`, then restart pi (or start a new session) for extensions t
 | What | How |
 |---|---|
 | tok/s footer | enabled automatically once the extension loads; you'll see `tok/s <live> max <peak> avg <session>` under the model name |
+| tiempos | última línea del footer: `⏱ resp 12.3s  tools 4.5s  total 16.8s` (acumulado de sesión, en vivo mientras pi trabaja; se resetea con sesión nueva) |
 | branch status | `[±main]` en el footer: `[` `]` blancos, `±` verde = clean/synced, `+` verde = staged, `●` amarillo = unstaged, `?` amarillo = untracked, `✖` rojo = conflicto, `↑`/`↓` rojo = ahead/behind (ej. `[±main ●2 ?1 ↑1]`, `?2` = 2 untracked) |
 | tamaño directorio | en footer, **a la derecha del estado de git**: `~/proyecto [±main] 📦 1.23 GB` — gradiente **blanco→rojo 0–5 GB**, poll cada 15s |
 | tamaño puntual | `/du [ruta] [--gb\|--mb\|--kb\|--bytes\|-h]` — alias `/dir-size`, `/tamaño` (ej: `/du --gigas`, `/du ./dist --mb`, `/du --unit=gb`) |
@@ -74,6 +78,7 @@ Verify with `pi list`, then restart pi (or start a new session) for extensions t
 ## Development
 
 ```bash
+node test/exec-time.test.ts    # self-check for exec-time (respuesta / tools / total)
 node test/tokps.test.ts          # self-check for the tok/s calculations
 node test/branch-status.test.ts  # self-check for the footer branch segment
 node test/dir-size.test.ts       # self-check for dir-size (GB/MB/KB)

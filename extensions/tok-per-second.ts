@@ -490,7 +490,19 @@ export default function (pi: ExtensionAPI) {
 									theme.fg("dim", "..."),
 								);
 
-					return [pwdLine, statsLineColored, line3];
+					const lines = [pwdLine, statsLineColored, line3];
+					// statuses de extensiones (ctx.ui.setStatus), como en el footer nativo
+					const extensionStatuses = footerData.getExtensionStatuses();
+					if (extensionStatuses.size > 0) {
+						const statusLine = Array.from(extensionStatuses.entries())
+							.sort(([a], [b]) => a.localeCompare(b))
+							.map(([, text]) =>
+								text.replace(/[\r\n\t]/g, " ").replace(/ +/g, " ").trim(),
+							)
+							.join(" ");
+						lines.push(truncateToWidth(statusLine, width, theme.fg("dim", "...")));
+					}
+					return lines;
 				},
 			};
 		});

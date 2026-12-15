@@ -1,0 +1,140 @@
+import assert from "node:assert";
+import { ExecTimer, formatDuration } from "../extensions/lib/exec-time.ts";
+
+// formatDuration — segundos con decimal, luego m/s, luego h/m
+assert.equal(formatDuration(0), "0.0s");
+assert.equal(formatDuration(-5), "0.0s");
+assert.equal(formatDuration(NaN), "0.0s");
+assert.equal(formatDuration(999), "1.0s");
+assert.equal(formatDuration(12_340), "12.3s");
+assert.equal(formatDuration(59_900), "59.9s");
+assert.equal(formatDuration(60_000), "1m00s");
+assert.equal(formatDuration(61_500), "1m01s");
+assert.equal(formatDuration(3_600_000), "1h00m");
+assert.equal(formatDuration(3_723_000), "1h02m");
+
+// ExecTimer — resp = turn_start→message_end, tools = durationMs, total = run
+const t = new ExecTimer();
+t.startRun(1_000);
+t.startTurn(1_100);
+t.endResponse(3_600); // 2.5s de respuesta
+t.startTool("a", 3_700);
+t.startTool("b", 4_000);
+t.endTool("a", 1_500, 5_200); // durationMs de pi manda
+t.endTool("b", undefined, 5_000); // fallback now - start = 1s
+t.startTurn(6_000);
+t.endResponse(7_000); // 1s
+t.endRun(8_000); // total 7s
+assert.equal(t.active(), false);
+assert.deepEqual(t.snapshot(99_000), {
+	respMs: 3_500,
+	toolsMs: 2_500,
+	totalMs: 7_000,
+	turns: 2,
+	toolCalls: 2,
+});
+
+// en vivo: respuesta/tool/run en vuelo suman now - start en el snapshot
+const live = new ExecTimer();
+live.startRun(0);
+live.startTurn(100);
+live.startTool("x", 200);
+assert.deepEqual(live.snapshot(1_100), {
+	respMs: 1_000,
+	toolsMs: 900,
+	totalMs: 1_100,
+	turns: 1,
+	toolCalls: 0,
+});
+assert.equal(live.active(), true);
+live.endTool("x", 100, 1_200);
+live.endResponse(1_200);
+live.endRun(1_300);
+assert.equal(live.active(), false);
+assert.deepEqual(live.snapshot(9_999), {
+	respMs: 1_100,
+	toolsMs: 100,
+	totalMs: 1_300,
+	turns: 1,
+	toolCalls: 1,
+});
+
+// turn_start sin message_end previo cierra la respuesta anterior (no la deja colgada)
+const cut = new ExecTimer();
+cut.startTurn(0);
+cut.startTurn(400);
+cut.endResponse(900);
+assert.equal(cut.snapshot(1_000).respMs, 900);
+
+// reset limpia todo
+cut.reset();
+assert.deepEqual(cut.snapshot(500), {
+	respMs: 0,
+	toolsMs: 0,
+	totalMs: 0,
+	turns: 0,
+	toolCalls: 0,
+});
+assert.equal(cut.active(), false);
+
+// wiring de la extensión — pi/ctx falsos, sin TUI real
+const { default: execTime } = await import("../extensions/exec-time.ts");
+const handlers: Record<string, Array<(event: any, ctx: any) => any>> = {};
+execTime({
+	on: (name: string, fn: (event: any, ctx: any) => any) => {
+		(handlers[name] ??= []).push(fn);
+	},
+} as never);
+assert.deepEqual(Object.keys(handlers).sort(), [
+	"agent_end",
+	"agent_start",
+	"message_end",
+	"session_shutdown",
+	"session_start",
+	"tool_execution_end",
+	"tool_execution_start",
+	"turn_end",
+	"turn_start",
+]);
+
+const statuses: Array<[string, string | undefined]> = [];
+const ctx = {
+	ui: {
+		theme: { fg: (_color: string, text: string) => text },
+		setStatus: (key: string, text: string | undefined) => statuses.push([key, text]),
+	},
+};
+const fire = (name: string, event: Record<string, unknown> = {}) =>
+	handlers[name][0](event, ctx);
+
+fire("session_start", {}, ctx);
+assert.equal(statuses.at(-1)?.[0], "exec-time");
+assert.match(statuses.at(-1)?.[1] ?? "", /resp 0\.0s\s+tools 0\.0s\s+total 0\.0s/);
+
+fire("agent_start");
+fire("turn_start");
+fire("message_end", { message: { role: "user" } }); // no cierra la respuesta
+fire("message_end", { message: { role: "assistant" } });
+fire("tool_execution_start", { toolCallId: "1", toolName: "bash", args: {} });
+fire("tool_execution_end", {
+	toolCallId: "1",
+	toolName: "bash",
+	result: null,
+	isError: false,
+	durationMs: 1_500,
+});
+fire("turn_end");
+fire("agent_end");
+assert.match(statuses.at(-1)?.[1] ?? "", /resp \d+\.\ds\s+tools 1\.5s\s+total \d+\.\ds/);
+
+// un prompt nuevo no resetea los acumulados (solo session_start)
+fire("agent_start");
+fire("agent_end");
+assert.match(statuses.at(-1)?.[1] ?? "", /tools 1\.5s/);
+
+fire("session_shutdown", {}, ctx);
+fire("session_start", {}, ctx);
+assert.match(statuses.at(-1)?.[1] ?? "", /resp 0\.0s\s+tools 0\.0s\s+total 0\.0s/);
+fire("session_shutdown", {}, ctx);
+
+console.log("exec-time: all checks passed");
