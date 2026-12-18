@@ -1,6 +1,6 @@
 /**
  * exec-time — helpers puros: formato de duración + máquina de estados de
- * tiempos (respuesta del modelo / tools / total del run). Testeable con
+ * tiempos (ttft / respuesta del modelo / tools / total del run). Testeable con
  * timestamps inyectados, sin timers reales.
  *
  * El render vive en extensions/exec-time.ts (ctx.ui.setStatus); el footer de
@@ -11,6 +11,7 @@ export const TICK_MS = 200;
 export const TIMING_STATUS_KEY = "exec-time";
 
 export interface TimingSnapshot {
+	ttftMs: number;
 	respMs: number;
 	toolsMs: number;
 	totalMs: number;
@@ -33,7 +34,9 @@ export class ExecTimer {
 	cumResp = 0;
 	cumTools = 0;
 	cumTotal = 0;
+	ttft = 0;
 	respStart: number | null = null;
+	ttftStart: number | null = null;
 	runStart: number | null = null;
 	inFlightTools = new Map<string, number>();
 	turns = 0;
@@ -43,7 +46,9 @@ export class ExecTimer {
 		this.cumResp = 0;
 		this.cumTools = 0;
 		this.cumTotal = 0;
+		this.ttft = 0;
 		this.respStart = null;
+		this.ttftStart = null;
 		this.runStart = null;
 		this.inFlightTools.clear();
 		this.turns = 0;
@@ -65,13 +70,23 @@ export class ExecTimer {
 	startTurn(now: number): void {
 		if (this.respStart !== null) this.endResponse(now);
 		this.respStart = now;
+		this.ttftStart = now;
 		this.turns++;
+	}
+
+	// primer delta del asistente → ttft = turn_start → primer token; false si ya llegó
+	firstToken(now: number): boolean {
+		if (this.ttftStart === null) return false;
+		this.ttft = Math.max(0, now - this.ttftStart);
+		this.ttftStart = null;
+		return true;
 	}
 
 	endResponse(now: number): void {
 		if (this.respStart === null) return;
 		this.cumResp += Math.max(0, now - this.respStart);
 		this.respStart = null;
+		this.ttftStart = null;
 	}
 
 	startTool(id: string, now: number): void {
@@ -101,6 +116,10 @@ export class ExecTimer {
 			toolsMs += Math.max(0, now - started);
 		}
 		return {
+			ttftMs:
+				this.ttftStart !== null
+					? Math.max(0, now - this.ttftStart)
+					: this.ttft,
 			respMs:
 				this.cumResp +
 				(this.respStart !== null ? Math.max(0, now - this.respStart) : 0),

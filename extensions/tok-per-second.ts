@@ -29,7 +29,14 @@ import {
 	getDirSize,
 	sizeGradientFg,
 } from "./lib/dir-size.ts";
-import { fetchExternalIp, flagEmoji, IP_POLL_MS, type IpInfo } from "./lib/external-ip.ts";
+import {
+	fetchExternalIp,
+	formatNetworkChain,
+	getGatewayIp,
+	getLocalIp,
+	IP_POLL_MS,
+	type NetworkChain,
+} from "./lib/network-ip.ts";
 
 // ponytail: helpers inline para no depender de pi-tui en tests (strip ANSI + truncate simple, O(n))
 export function stripAnsi(s: string): string {
@@ -167,7 +174,7 @@ export default function (pi: ExtensionAPI) {
 	let dirBytes: number | null = null;
 	let dirPollTimer: ReturnType<typeof setInterval> | null = null;
 	let dirInFlight = false;
-	let externalIp: IpInfo | null = null;
+	let networkChain: NetworkChain = { localIp: null, gatewayIp: null, externalIp: null };
 	let ipPollTimer: ReturnType<typeof setInterval> | null = null;
 	let ipInFlight = false;
 
@@ -206,28 +213,38 @@ export default function (pi: ExtensionAPI) {
 		dirBytes = null;
 	};
 
-	const refreshExternalIp = async () => {
+	const refreshNetworkIp = async () => {
 		if (!liveCtx || ipInFlight) return;
 		ipInFlight = true;
 		try {
-			externalIp = await fetchExternalIp();
+			const [localIp, gatewayIp, externalIp] = await Promise.all([
+				Promise.resolve()
+					.then(() => getLocalIp())
+					.catch(() => null),
+				getGatewayIp(),
+				fetchExternalIp().catch(() => null),
+			]);
+			networkChain = {
+				localIp,
+				gatewayIp,
+				externalIp: externalIp ?? networkChain.externalIp,
+			};
 			requestRender();
-		} catch {
-			// idem: si falla la consulta, la línea 3 queda sin IP/bandera
+		} finally {
+			ipInFlight = false;
 		}
-		ipInFlight = false;
 	};
 
 	const ensureIpPoller = () => {
 		if (ipPollTimer) return;
-		refreshExternalIp();
-		ipPollTimer = setInterval(refreshExternalIp, IP_POLL_MS);
+		refreshNetworkIp();
+		ipPollTimer = setInterval(refreshNetworkIp, IP_POLL_MS);
 	};
 
 	const stopIpPoller = () => {
 		if (ipPollTimer) clearInterval(ipPollTimer);
 		ipPollTimer = null;
-		externalIp = null;
+		networkChain = { localIp: null, gatewayIp: null, externalIp: null };
 	};
 
 	const requestRender = () => tuiRef?.requestRender();
@@ -472,18 +489,23 @@ export default function (pi: ExtensionAPI) {
 						`${theme.fg("dim", "  max ")}${gradientFg(maxTokPerSec.toFixed(1), maxTokPerSec)}` +
 						`${theme.fg("dim", "  avg ")}${gradientFg(avg.toFixed(1), avg)}`;
 					const tokLineWidth = visibleWidth(tokLine);
-					// línea 3: bandera del país de la IP a la izquierda (bajo el consumo), tok/s a la derecha.
-					// Si no caben juntas, gana tok/s. Sin país queda el 🌐 genérico.
-					const ipSeg = externalIp
-						? theme.fg(
-								"dim",
-								`${flagEmoji(externalIp.countryCode) ?? "🌐"} ${externalIp.ip}`,
-							)
+					// línea 3: cadena local → gateway → pública (con bandera) a la izquierda
+					// bajo el consumo, tok/s a la derecha; la cadena se recorta si no cabe.
+					const hasNetwork = Boolean(
+						networkChain.localIp || networkChain.gatewayIp || networkChain.externalIp,
+					);
+					const ipSeg = hasNetwork
+						? theme.fg("dim", formatNetworkChain(networkChain))
 						: "";
-					const ipWidth = visibleWidth(ipSeg);
+					const maxIpWidth = Math.max(0, width - tokLineWidth - 2);
+					const ipTrimmed =
+						ipSeg && visibleWidth(ipSeg) > maxIpWidth
+							? truncateToWidth(ipSeg, maxIpWidth, theme.fg("dim", "..."))
+							: ipSeg;
+					const ipWidth = visibleWidth(ipTrimmed);
 					const line3 =
-						ipSeg && ipWidth + 2 + tokLineWidth <= width
-							? ipSeg + " ".repeat(width - ipWidth - tokLineWidth) + tokLine
+						ipTrimmed && ipWidth + 2 + tokLineWidth <= width
+							? ipTrimmed + " ".repeat(width - ipWidth - tokLineWidth) + tokLine
 							: truncateToWidth(
 									" ".repeat(Math.max(0, width - tokLineWidth)) + tokLine,
 									width,

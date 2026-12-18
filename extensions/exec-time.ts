@@ -2,7 +2,8 @@
  * exec-time — tiempos de ejecución en la última línea del footer de pi.
  *
  * Acumulado por sesión y en vivo mientras corre:
- *   resp  → espera del proveedor + streaming (turn_start → assistant message_end)
+ *   ttft  → time-to-first-token: turn_start → primer delta del asistente (último turno)
+ *   answ  → espera del proveedor + streaming (turn_start → assistant message_end)
  *   tools → ejecución de herramientas (durationMs; tools en paralelo se suman)
  *   total → runs del agente (agent_start → agent_end), incluye overhead de pi
  *
@@ -32,7 +33,8 @@ export default function (pi: ExtensionAPI) {
 		const theme = liveCtx.ui.theme;
 		liveCtx.ui.setStatus(
 			TIMING_STATUS_KEY,
-			`${theme.fg("dim", "⏱ resp ")}${theme.fg("accent", formatDuration(s.respMs))}` +
+			`${theme.fg("dim", "⏱ ttft ")}${theme.fg("border", formatDuration(s.ttftMs))}` +
+				`${theme.fg("dim", "  answ ")}${theme.fg("accent", formatDuration(s.respMs))}` +
 				`${theme.fg("dim", "  tools ")}${theme.fg("warning", formatDuration(s.toolsMs))}` +
 				`${theme.fg("dim", "  total ")}${theme.fg("success", formatDuration(s.totalMs))}`,
 		);
@@ -85,6 +87,17 @@ export default function (pi: ExtensionAPI) {
 	pi.on("turn_start", () => {
 		timer.startTurn(performance.now());
 		render();
+	});
+
+	pi.on("message_update", (event) => {
+		const ev = event.assistantMessageEvent;
+		if (
+			ev.type !== "text_delta" &&
+			ev.type !== "thinking_delta" &&
+			ev.type !== "toolcall_delta"
+		)
+			return;
+		if (timer.firstToken(performance.now())) render();
 	});
 
 	pi.on("message_end", (event) => {
