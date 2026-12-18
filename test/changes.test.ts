@@ -61,7 +61,7 @@ changes({
 		commands[name] = options;
 	},
 } as never);
-assert.deepEqual(Object.keys(handlers).sort(), ["session_shutdown", "session_start", "tool_call"]);
+assert.deepEqual(Object.keys(handlers).sort(), ["session_shutdown", "session_start", "tool_call", "tool_result"]);
 assert.deepEqual(Object.keys(commands), ["diff"]);
 
 const root = mkdtempSync(join(tmpdir(), "pi-changes-"));
@@ -113,6 +113,27 @@ try {
 	assert.ok(report.includes('  new.txt  [success:+2] [error:-0]'));
 	assert.ok(report.includes('Total: [success:+4] [error:-3] líneas'));
 	assert.ok(!report.includes("untouched"));
+
+	// visible: un edit/write exitoso refresca el widget en tiempo real
+	writeFileSync(newFile, "a\nb\nc\n");
+	await fire("tool_result", { toolName: "edit", toolCallId: "8", isError: false, input: { path: "new.txt" } });
+	assert.ok(widgetText().includes('  new.txt  [success:+3] [error:-0]'));
+	assert.ok(widgetText().includes('Total: [success:+5] [error:-3] líneas'));
+
+	// tool_result con error se ignora
+	writeFileSync(newFile, "a\nb\nc\nd\n");
+	await fire("tool_result", { toolName: "edit", toolCallId: "9", isError: true, input: { path: "new.txt" } });
+	assert.ok(widgetText().includes('  new.txt  [success:+3] [error:-0]'));
+
+	// /diff oculta el widget; estando oculto un tool_result no lo reaparece
+	await commands.diff.handler("", ctx);
+	assert.equal(widgets.at(-1)?.content, undefined);
+	await fire("tool_result", { toolName: "edit", toolCallId: "10", isError: false, input: { path: "new.txt" } });
+	assert.equal(widgets.at(-1)?.content, undefined);
+	// al volver a mostrarlo recalcula con el contenido actual
+	await commands.diff.handler("", ctx);
+	assert.ok(widgetText().includes('  new.txt  [success:+4] [error:-0]'));
+	assert.ok(widgetText().includes('Total: [success:+6] [error:-3] líneas'));
 
 	// session_start y session_shutdown limpian baseline y widget
 	await fire("session_start", {});

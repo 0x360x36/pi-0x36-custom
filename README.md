@@ -15,7 +15,7 @@
 | `extensions/lib/external-ip.ts` | lib | Helpers `parseIp`/`parseIpInfo`/`flagEmoji`/`fetchExternalIp` para `external-ip`: stdlib `fetch` + `isIP`, timeout 5s, un solo proveedor `ip-api.com` (IP + `countryCode`), `'CL'` → 🇨🇱, fetch inyectable para tests sin red. |
 | `extensions/lib/git.ts` | lib | Helpers puros `parsePorcelain`/`branchSegment` y poller git para `tok-per-second`. |
 | `extensions/exit-alias.ts` | extension | Adds a `/exit` command as an alias for quitting pi cleanly. |
-| `extensions/changes.ts` | extension | **Cambios por líneas de la sesión**: comando `/diff` muestra en un widget **sobre el campo de texto** los archivos tocados por las tools `edit`/`write` durante la sesión con sus líneas añadidas/eliminadas (`+N` en verde, `-M` en rojo) respecto al contenido que tenían antes del primer toque, y el total. Edits/writes repetidos no pisan el baseline; archivos sin diff no aparecen. |
+| `extensions/changes.ts` | extension | **Cambios por líneas de la sesión**: comando `/diff` muestra u oculta en un widget **sobre el campo de texto** los archivos tocados por las tools `edit`/`write` durante la sesión con sus líneas añadidas/eliminadas (`+N` en verde, `-M` en rojo) respecto al contenido que tenían antes del primer toque, y el total. Edits/writes repetidos no pisan el baseline; archivos sin diff no aparecen. Mientras el widget está visible se refresca solo tras cada `edit`/`write` exitoso (no con errores). |
 | `extensions/lib/changes.ts` | lib | Helpers puros `diffLineStats` (Myers sobre líneas, `null` = archivo inexistente, fallback para reescrituras gigantes) y `formatChangesReport` (con pintado opcional verde/rojo) para `/diff`. |
 | `extensions/retry-no-stop-reason.ts` | extension | Si el modelo cierra el turno **sin una razón de término válida** (`stopReason` ausente, `null`, `""` o `"pending"`) o **trunca la respuesta** (`"length"`, el aviso “Response was truncated before completion.” de pi), omite la respuesta incompleta con `context_edit` y reintenta la misma consulta: el siguiente request reenvía el contexto anterior. Máximo **3 reintentos por corrida** (luego avisa y deja terminar). No actúa si hubo tool calls: esos ya fuerzan otro turno. |
 | `extensions/svg-from-image.ts` | extension | **Imagen → SVG** con el modelo `markldn/Unlimited-SVG-GGUF:Q8_0` servido por llama.cpp (`http://localhost:1337/v1`): tool `svg_from_image` (para el LLM) y comando `/svg <imagen>` (PNG/JPEG/GIF/WebP detectados por magic bytes) que escribe `<imagen>.svg` al lado. Endpoint/modelo por `SVG_BASE_URL` / `SVG_MODEL`. |
@@ -28,7 +28,7 @@
 | `test/dir-size.test.ts` | test | Assert-based self-check para `formatBytes`/`parseDuArgs`/`getDirSize` (`node test/dir-size.test.ts`). |
 | `test/external-ip.test.ts` | test | Self-check de `parseIp`/`parseIpInfo`/`flagEmoji`/`fetchExternalIp` con fetch falso (sin red real) (`node test/external-ip.test.ts`). |
 | `test/retry-no-stop-reason.test.ts` | test | Self-check de `isMissingStopReason` y del wiring `turn_end`: reintento sin razón y con respuesta truncada, `context_edit`, límite de 3 y reset por `before_agent_start` (`node test/retry-no-stop-reason.test.ts`). |
-| `test/changes.test.ts` | test | Self-check de `diffLineStats`/`formatChangesReport` y del wiring `/diff`: widget con colores, baseline por archivo, `edit`/`write`, alta/baja, sin diff y reset de sesión (`node test/changes.test.ts`). |
+| `test/changes.test.ts` | test | Self-check de `diffLineStats`/`formatChangesReport` y del wiring `/diff`: widget con colores, toggle y refresco en vivo, baseline por archivo, `edit`/`write`, alta/baja, sin diff y reset de sesión (`node test/changes.test.ts`). |
 | `test/svg-from-image.test.ts` | test | Self-check de `sniffMime`/`extractSvg` y del wiring `/svg` + tool con fetch falso, sin red (`node test/svg-from-image.test.ts`). |
 | `test/svg-from-image.e2e.ts` | test | E2E real contra el llama.cpp local: genera un PNG (círculo rojo), exige que la extensión escriba un `<svg>` con una forma roja y comprueba la tool (`node test/svg-from-image.e2e.ts`, requiere el modelo cargado). |
 
@@ -73,7 +73,7 @@ Verify with `pi list`, then restart pi (or start a new session) for extensions t
 | tamaño (LLM) | tool `dir_size` — pregunta “¿cuánto pesa este proyecto?” |
 | IP pública | `🇨🇱 1.2.3.4` en la línea de tok/s, a la izquierda y bajo la info de consumo; el emoji es la bandera del país de la IP (refresco cada 5 min) — `/ip` consulta al momento |
 | quit | `/exit` |
-| cambios de sesión | `/diff` — widget sobre el editor con los archivos modificados por `edit`/`write` durante la sesión, diff neto por archivo (`+N` verde / `-M` rojo) y total |
+| cambios de sesión | `/diff` — muestra/oculta widget sobre el editor con los archivos modificados por `edit`/`write` durante la sesión, diff neto por archivo (`+N` verde / `-M` rojo) y total; se actualiza en vivo mientras está visible |
 | reintento sin razón | automático: si el turno acaba sin `stopReason` válido o la respuesta se trunca (`length`), se omite esa respuesta y se repite la consulta (máx. 3 veces por corrida) |
 | imagen → SVG | `/svg <imagen>` escribe `<imagen>.svg` (PNG/JPEG/GIF/WebP; llama.cpp en `SVG_BASE_URL`, modelo `SVG_MODEL`) — el LLM lo hace con la tool `svg_from_image` |
 | CVE exploit / PoC | `/expoc` then provide a CVE ID |
