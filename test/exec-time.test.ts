@@ -32,6 +32,7 @@ t.endRun(8_000); // total 7s
 assert.equal(t.active(), false);
 assert.deepEqual(t.snapshot(99_000), {
 	ttftMs: 250,
+	ttftAvgMs: 325, // (400 + 250) / 2
 	respMs: 3_500,
 	toolsMs: 2_500,
 	totalMs: 7_000,
@@ -46,6 +47,7 @@ live.startTurn(100);
 live.startTool("x", 200);
 assert.deepEqual(live.snapshot(1_100), {
 	ttftMs: 1_000, // aún esperando el primer token: now - turn_start
+	ttftAvgMs: 0, // sin primer token aún no hay promedio
 	respMs: 1_000,
 	toolsMs: 900,
 	totalMs: 1_100,
@@ -60,6 +62,7 @@ live.endRun(1_300);
 assert.equal(live.active(), false);
 assert.deepEqual(live.snapshot(9_999), {
 	ttftMs: 500,
+	ttftAvgMs: 500,
 	respMs: 1_100,
 	toolsMs: 100,
 	totalMs: 1_300,
@@ -74,11 +77,13 @@ cut.startTurn(400);
 cut.endResponse(900);
 assert.equal(cut.snapshot(1_000).respMs, 900);
 assert.equal(cut.snapshot(1_000).ttftMs, 0); // sin primer token no hay ttft
+assert.equal(cut.snapshot(1_000).ttftAvgMs, 0); // ni promedio
 
 // reset limpia todo
 cut.reset();
 assert.deepEqual(cut.snapshot(500), {
 	ttftMs: 0,
+	ttftAvgMs: 0,
 	respMs: 0,
 	toolsMs: 0,
 	totalMs: 0,
@@ -120,7 +125,7 @@ const fire = (name: string, event: Record<string, unknown> = {}) =>
 
 fire("session_start", {}, ctx);
 assert.equal(statuses.at(-1)?.[0], "exec-time");
-assert.match(statuses.at(-1)?.[1] ?? "", /ttft 0\.0s\s+answ 0\.0s\s+tools 0\.0s\s+total 0\.0s/);
+assert.match(statuses.at(-1)?.[1] ?? "", /ttft 0\.0s\s+ttft \(avg\) 0\.0s\s+answ 0\.0s\s+tools 0\.0s\s+total 0\.0s/);
 
 fire("agent_start");
 fire("turn_start");
@@ -137,7 +142,7 @@ fire("tool_execution_end", {
 });
 fire("turn_end");
 fire("agent_end");
-assert.match(statuses.at(-1)?.[1] ?? "", /ttft \d+\.\ds\s+answ \d+\.\ds\s+tools 1\.5s\s+total \d+\.\ds/);
+assert.match(statuses.at(-1)?.[1] ?? "", /ttft \d+\.\ds\s+ttft \(avg\) \d+\.\ds\s+answ \d+\.\ds\s+tools 1\.5s\s+total \d+\.\ds/);
 
 // un prompt nuevo no resetea los acumulados (solo session_start)
 fire("agent_start");
@@ -146,7 +151,7 @@ assert.match(statuses.at(-1)?.[1] ?? "", /tools 1\.5s/);
 
 fire("session_shutdown", {}, ctx);
 fire("session_start", {}, ctx);
-assert.match(statuses.at(-1)?.[1] ?? "", /ttft 0\.0s\s+answ 0\.0s\s+tools 0\.0s\s+total 0\.0s/);
+assert.match(statuses.at(-1)?.[1] ?? "", /ttft 0\.0s\s+ttft \(avg\) 0\.0s\s+answ 0\.0s\s+tools 0\.0s\s+total 0\.0s/);
 fire("session_shutdown", {}, ctx);
 
 console.log("exec-time: all checks passed");

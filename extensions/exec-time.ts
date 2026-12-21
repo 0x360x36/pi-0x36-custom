@@ -3,6 +3,7 @@
  *
  * Acumulado por sesión y en vivo mientras corre:
  *   ttft  → time-to-first-token: turn_start → primer delta del asistente (último turno)
+ *   ttft (avg) → promedio de ttft de los turnos de la sesión
  *   answ  → espera del proveedor + streaming (turn_start → assistant message_end)
  *   tools → ejecución de herramientas (durationMs; tools en paralelo se suman)
  *   total → runs del agente (agent_start → agent_end), incluye overhead de pi
@@ -34,6 +35,7 @@ export default function (pi: ExtensionAPI) {
 		liveCtx.ui.setStatus(
 			TIMING_STATUS_KEY,
 			`${theme.fg("dim", "⏱ ttft ")}${theme.fg("border", formatDuration(s.ttftMs))}` +
+				`${theme.fg("dim", "  ttft (avg) ")}${theme.fg("border", formatDuration(s.ttftAvgMs))}` +
 				`${theme.fg("dim", "  answ ")}${theme.fg("accent", formatDuration(s.respMs))}` +
 				`${theme.fg("dim", "  tools ")}${theme.fg("warning", formatDuration(s.toolsMs))}` +
 				`${theme.fg("dim", "  total ")}${theme.fg("success", formatDuration(s.totalMs))}`,

@@ -12,6 +12,7 @@ export const TIMING_STATUS_KEY = "exec-time";
 
 export interface TimingSnapshot {
 	ttftMs: number;
+	ttftAvgMs: number;
 	respMs: number;
 	toolsMs: number;
 	totalMs: number;
@@ -35,6 +36,8 @@ export class ExecTimer {
 	cumTools = 0;
 	cumTotal = 0;
 	ttft = 0;
+	cumTtft = 0;
+	ttftCount = 0;
 	respStart: number | null = null;
 	ttftStart: number | null = null;
 	runStart: number | null = null;
@@ -47,6 +50,8 @@ export class ExecTimer {
 		this.cumTools = 0;
 		this.cumTotal = 0;
 		this.ttft = 0;
+		this.cumTtft = 0;
+		this.ttftCount = 0;
 		this.respStart = null;
 		this.ttftStart = null;
 		this.runStart = null;
@@ -78,6 +83,8 @@ export class ExecTimer {
 	firstToken(now: number): boolean {
 		if (this.ttftStart === null) return false;
 		this.ttft = Math.max(0, now - this.ttftStart);
+		this.cumTtft += this.ttft;
+		this.ttftCount++;
 		this.ttftStart = null;
 		return true;
 	}
@@ -120,6 +127,7 @@ export class ExecTimer {
 				this.ttftStart !== null
 					? Math.max(0, now - this.ttftStart)
 					: this.ttft,
+			ttftAvgMs: this.ttftCount > 0 ? this.cumTtft / this.ttftCount : 0,
 			respMs:
 				this.cumResp +
 				(this.respStart !== null ? Math.max(0, now - this.respStart) : 0),
