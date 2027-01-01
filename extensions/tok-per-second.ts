@@ -153,6 +153,24 @@ function formatCwdForFooter(cwd: string, home: string | undefined): string {
 	return relativeToHome === "" ? "~" : `~${sep}${relativeToHome}`;
 }
 
+export function extensionStatusLines(
+	entries: Iterable<[string, string]>,
+): string[] {
+	const clean = (text: string) =>
+		text.replace(/[\r\n\t]/g, " ").replace(/ +/g, " ").trim();
+	const sorted = Array.from(entries).sort(([a], [b]) => a.localeCompare(b));
+	const other = sorted
+		.filter(([key]) => key !== "usage")
+		.map(([, text]) => clean(text))
+		.filter(Boolean);
+	const usage = sorted.find(([key]) => key === "usage")?.[1];
+	const lines: string[] = [];
+	if (other.length) lines.push(other.join(" "));
+	const usageLine = usage ? clean(usage) : "";
+	if (usageLine) lines.push(usageLine);
+	return lines;
+}
+
 export default function (pi: ExtensionAPI) {
 	let streaming = false; // hay un turno abierto (incluye tool execution)
 	let chars = 0;
@@ -513,16 +531,14 @@ export default function (pi: ExtensionAPI) {
 								);
 
 					const lines = [pwdLine, statsLineColored, line3];
-					// statuses de extensiones (ctx.ui.setStatus), como en el footer nativo
-					const extensionStatuses = footerData.getExtensionStatuses();
-					if (extensionStatuses.size > 0) {
-						const statusLine = Array.from(extensionStatuses.entries())
-							.sort(([a], [b]) => a.localeCompare(b))
-							.map(([, text]) =>
-								text.replace(/[\r\n\t]/g, " ").replace(/ +/g, " ").trim(),
-							)
-							.join(" ");
-						lines.push(truncateToWidth(statusLine, width, theme.fg("dim", "...")));
+					// statuses de extensiones (ctx.ui.setStatus), como en el footer nativo;
+					// usage va en su propia línea, al final (bajo tiempos/estadísticas)
+					for (const statusLine of extensionStatusLines(
+						footerData.getExtensionStatuses().entries(),
+					)) {
+						lines.push(
+							truncateToWidth(statusLine, width, theme.fg("dim", "...")),
+						);
 					}
 					return lines;
 				},
