@@ -8,6 +8,7 @@ import {
 	fetchCommandCodeUsage,
 	fetchOpenKodoUsage,
 	formatUsageStatus,
+	formatUsagePct,
 	loadOpenKodoConfig,
 	openKodoConfigPath,
 	parseCommandCodeConfig,
@@ -362,6 +363,42 @@ assert.equal(
 	formatUsageStatus(parseUsage(sampleBody)!),
 	"Pro · 5h ██░░░░░░ 30% · 7d ██░░░░░░ 20% · plan ░░░░░░░░ 5%",
 );
+// hasta 2 decimales, sin ceros sobrantes
+assert.equal(formatUsagePct(30), "30%");
+assert.equal(formatUsagePct(1.16018856), "1.16%");
+assert.equal(formatUsagePct(1.5), "1.5%");
+assert.equal(formatUsagePct(0), "0%");
+assert.equal(formatUsagePct(Number.NaN), "0%");
+
+// delta de sesión: +% solo si sube, con el color de delta
+const withDecimals = {
+	...parseUsage(sampleBody)!,
+	window5hPct: 31.234,
+	window7dPct: 20.5,
+	planUsedPct: 5.004,
+};
+const deltaStyle = {
+	color: (pct: number, text: string) => `<${usagePctColor(pct)}>${text}`,
+	dim: (text: string) => `[${text}]`,
+	accent: (text: string) => `*${text}*`,
+	delta: (text: string) => `{${text}}`,
+};
+assert.equal(
+	formatUsageStatus(withDecimals, deltaStyle, {
+		window5hPct: 30,
+		window7dPct: 20.5,
+		planUsedPct: 4.5,
+	}),
+	"*Pro*[ · ][5h] <success>██░░░░░░ <success>31.23% {+1.23%}[ · ][7d] <success>██░░░░░░ <success>20.5%[ · ][plan] <success>░░░░░░░░ <success>5% {+0.5%}",
+);
+assert.equal(
+	formatUsageStatus(withDecimals, deltaStyle, {
+		window5hPct: 40,
+		window7dPct: 20.5,
+		planUsedPct: 5.004,
+	}),
+	"*Pro*[ · ][5h] <success>██░░░░░░ <success>31.23%[ · ][7d] <success>██░░░░░░ <success>20.5%[ · ][plan] <success>░░░░░░░░ <success>5%",
+);
 assert.equal(
 	formatUsageStatus(
 		{ ...parseUsage(sampleBody)!, plan: "" },
@@ -414,6 +451,7 @@ try {
 
 	const calls: Array<{ url: string; auth?: string }> = [];
 	let failNext = false;
+	let openkodoBody = sampleBody;
 	globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
 		const target = String(url);
 		const headers = (init?.headers ?? {}) as Record<string, string>;
@@ -424,7 +462,7 @@ try {
 			return { ok: true, status: 200, text: async () => ccCreditsBody };
 		if (target.endsWith("/usage/summary"))
 			return { ok: true, status: 200, text: async () => ccSummaryBody };
-		return { ok: true, status: 200, text: async () => sampleBody };
+		return { ok: true, status: 200, text: async () => openkodoBody };
 	}) as typeof fetch;
 
 	const handlers: Record<string, Array<(event: any, ctx: any) => any>> = {};
@@ -484,18 +522,32 @@ try {
 		assert.match(rendered, /7d ██░░░░░░ 20%/);
 		assert.match(rendered, /plan ░░░░░░░░ 5%/);
 
+		// misma sesión y proveedor: muestra el aumento respecto de la primera consulta
+		openkodoBody = JSON.stringify({
+			plan: "Pro",
+			plan_used_pct: 5.25,
+			window_5h_used_pct: 35.5,
+			window_7d_used_pct: 20,
+		});
+		fire("model_select", { model: { provider: "openkodo" } });
+		await waitFor(() => latestUsage()?.includes("+5.5%") === true);
+		assert.match(latestUsage() ?? "", /5h ███░░░░░ 35\.5% \+5\.5%/);
+		assert.match(latestUsage() ?? "", /7d ██░░░░░░ 20%/);
+		assert.match(latestUsage() ?? "", /plan ░░░░░░░░ 5\.25% \+0\.25%/);
+		assert.equal(calls.length, 2);
+
 		// error HTTP: status de aviso, sin romper la UI
 		failNext = true;
 		fire("model_select", { model: { provider: "openkodo" } });
 		await waitFor(() => latestUsage()?.includes("⚠") === true);
 		assert.match(latestUsage() ?? "", /usage openkodo ⚠ HTTP 401/);
-		assert.equal(calls.length, 2);
+		assert.equal(calls.length, 3);
 
 		// cambiar a otro proveedor limpia status y no vuelve a consultar
 		fire("model_select", { model: { provider: "llamacpp" } });
 		assert.deepEqual(statuses.at(-1), ["usage", undefined]);
 		await new Promise((r) => setTimeout(r, 10));
-		assert.equal(calls.length, 2);
+		assert.equal(calls.length, 3);
 
 		// commandcode: consulta credits + summary y pinta sus propias barras
 		failNext = false;
@@ -504,7 +556,7 @@ try {
 		await waitFor(() => latestUsage()?.includes("Command Code") === true);
 		assert.equal(
 			latestUsage(),
-			"Command Code · 5h ░░░░░░░░ 1% · 7d ░░░░░░░░ 1% · plan ░░░░░░░░ 1%",
+			"Command Code · 5h ░░░░░░░░ 1.16% · 7d ░░░░░░░░ 1.45% · plan ░░░░░░░░ 1.49%",
 		);
 		assert.equal(calls.length, beforeCc + 2);
 		const ccCalls = calls.slice(beforeCc);

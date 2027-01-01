@@ -388,25 +388,52 @@ export function usagePctColor(
 	return "success";
 }
 
+export interface UsageSnapshot {
+	window5hPct: number;
+	window7dPct: number;
+	planUsedPct: number;
+}
+
 export interface UsageStyle {
 	color?: (pct: number, text: string) => string;
 	dim?: (text: string) => string;
 	accent?: (text: string) => string;
+	delta?: (text: string) => string;
+}
+
+/** Porcentaje con hasta 2 decimales, sin ceros sobrantes (30, 1.16, 1.5). */
+export function formatUsagePct(value: number): string {
+	if (!Number.isFinite(value)) return "0%";
+	return `${Math.round(value * 100) / 100}%`;
+}
+
+function formatSessionDelta(
+	value: number,
+	baseline: number | undefined,
+): string | null {
+	if (baseline === undefined || !Number.isFinite(baseline)) return null;
+	const delta = Math.round((value - baseline) * 100) / 100;
+	return delta > 0 ? `+${delta}%` : null;
 }
 
 export function formatUsageStatus(
 	usage: ProviderUsage,
 	style: UsageStyle = {},
+	baseline: UsageSnapshot | null = null,
 ): string {
 	const color = style.color ?? ((_p: number, text: string) => text);
 	const dim = style.dim ?? ((text: string) => text);
 	const accent = style.accent ?? dim;
-	const segment = (name: string, value: number) =>
-		`${dim(name)} ${color(value, usageBar(value))} ${color(value, `${Math.round(value)}%`)}`;
+	const deltaStyle = style.delta ?? ((text: string) => text);
+	const segment = (name: string, value: number, base: number | undefined) => {
+		const delta = formatSessionDelta(value, base);
+		const suffix = delta ? ` ${deltaStyle(delta)}` : "";
+		return `${dim(name)} ${color(value, usageBar(value))} ${color(value, formatUsagePct(value))}${suffix}`;
+	};
 	const parts: string[] = [];
 	if (usage.plan) parts.push(accent(usage.plan));
-	parts.push(segment("5h", usage.window5hPct));
-	parts.push(segment("7d", usage.window7dPct));
-	parts.push(segment("plan", usage.planUsedPct));
+	parts.push(segment("5h", usage.window5hPct, baseline?.window5hPct));
+	parts.push(segment("7d", usage.window7dPct, baseline?.window7dPct));
+	parts.push(segment("plan", usage.planUsedPct, baseline?.planUsedPct));
 	return parts.join(dim(" · "));
 }

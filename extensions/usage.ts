@@ -27,6 +27,7 @@ import {
 	usagePctColor,
 	USAGE_POLL_MS,
 	USAGE_STATUS_KEY,
+	type UsageSnapshot,
 } from "./lib/usage.ts";
 
 type UsageProvider = typeof OPENKODO_PROVIDER | typeof COMMANDCODE_PROVIDER;
@@ -44,6 +45,7 @@ function styleFor(ctx: ExtensionContext) {
 			ctx.ui.theme.fg(usagePctColor(pct), text),
 		dim: (text: string) => ctx.ui.theme.fg("dim", text),
 		accent: (text: string) => ctx.ui.theme.fg("accent", text),
+		delta: (text: string) => ctx.ui.theme.fg("accent", text),
 	};
 }
 
@@ -83,6 +85,8 @@ export default function (pi: ExtensionAPI) {
 	let timer: ReturnType<typeof setInterval> | null = null;
 	let inFlight = false;
 	let generation = 0;
+	let activeProvider: UsageProvider | null = null;
+	let baseline: UsageSnapshot | null = null;
 
 	const stop = (clearStatus: boolean) => {
 		if (timer) clearInterval(timer);
@@ -115,9 +119,14 @@ export default function (pi: ExtensionAPI) {
 					? await fetchOpenKodoUsage(cfg.apiKey, usageEndpoint(cfg.baseUrl))
 					: await fetchCommandCodeUsage(cfg.apiKey, cfg.baseUrl);
 			if (gen !== generation) return;
+			baseline ??= {
+				window5hPct: usage.window5hPct,
+				window7dPct: usage.window7dPct,
+				planUsedPct: usage.planUsedPct,
+			};
 			ctx.ui.setStatus(
 				USAGE_STATUS_KEY,
-				formatUsageStatus(usage, styleFor(ctx)),
+				formatUsageStatus(usage, styleFor(ctx), baseline),
 			);
 		} catch (err) {
 			if (gen !== generation) return;
@@ -133,7 +142,10 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	const start = (ctx: ExtensionContext, provider: UsageProvider) => {
+		const sameProvider = provider === activeProvider;
 		stop(false);
+		if (!sameProvider) baseline = null;
+		activeProvider = provider;
 		const gen = generation;
 		const run = () => {
 			void refresh(ctx, gen, provider);
@@ -148,6 +160,8 @@ export default function (pi: ExtensionAPI) {
 		if (kind) {
 			start(ctx, kind);
 		} else {
+			activeProvider = null;
+			baseline = null;
 			stop(true);
 		}
 	};
@@ -167,5 +181,7 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_shutdown", () => {
 		stop(false);
 		liveCtx = null;
+		activeProvider = null;
+		baseline = null;
 	});
 }
