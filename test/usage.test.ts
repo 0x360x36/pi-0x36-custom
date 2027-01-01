@@ -588,8 +588,8 @@ try {
 		// error HTTP: status de aviso, sin romper la UI
 		failNext = true;
 		fire("model_select", { model: { provider: "openkodo" } });
-		await waitFor(() => latestUsage()?.includes("⚠") === true);
-		assert.match(latestUsage() ?? "", /usage openkodo ⚠ HTTP 401/);
+		await waitFor(() => latestUsage()?.includes("!") === true);
+		assert.match(latestUsage() ?? "", /usage openkodo ! HTTP 401/);
 		assert.equal(calls.length, 3);
 
 		// recuperarse del error conserva el baseline de la sesión

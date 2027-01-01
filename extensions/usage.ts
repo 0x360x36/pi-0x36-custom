@@ -131,7 +131,7 @@ export default function (pi: ExtensionAPI) {
 			const clean = msg.replace(/[\r\n\t]/g, " ").slice(0, 80);
 			ctx.ui.setStatus(
 				USAGE_STATUS_KEY,
-				ctx.ui.theme.fg("dim", `usage ${provider} ⚠ ${clean}`),
+				ctx.ui.theme.fg("dim", `usage ${provider} ! ${clean}`),
 			);
 		} finally {
 			if (gen === generation) inFlight = false;

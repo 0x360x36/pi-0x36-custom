@@ -34,7 +34,7 @@ export default function (pi: ExtensionAPI) {
 		const theme = liveCtx.ui.theme;
 		liveCtx.ui.setStatus(
 			TIMING_STATUS_KEY,
-			`${theme.fg("dim", "⏱ ttft ")}${theme.fg("border", formatDuration(s.ttftMs))}` +
+			`${theme.fg("dim", "ttft ")}${theme.fg("border", formatDuration(s.ttftMs))}` +
 				`${theme.fg("dim", "  ttft (avg) ")}${theme.fg("border", formatDuration(s.ttftAvgMs))}` +
 				`${theme.fg("dim", "  answ ")}${theme.fg("accent", formatDuration(s.respMs))}` +
 				`${theme.fg("dim", "  tools ")}${theme.fg("warning", formatDuration(s.toolsMs))}` +

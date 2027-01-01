@@ -1,25 +1,28 @@
 /**
- * todo — lista de tareas actualizable por el modelo, visible sobre el editor.
+ * tasks — lista de tareas actualizable por el modelo, visible sobre el editor.
  *
- * - Tool `todo` para que el LLM cree/actualice la lista (set/add/update/remove/clear/list).
+ * - Tool `tasks` para que el LLM cree/actualice la lista (set/add/update/remove/clear/list).
  * - Widget persistente sobre el editor (ctx.ui.setWidget, placement default aboveEditor).
+ * - Spinner braille en las tareas in_progress (tick solo mientras haya alguna).
  * - Estado guardado en details de cada tool result → se reconstruye desde la rama
  *   de sesión (session_start / session_tree), así los branches tienen su lista correcta.
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
-	applyTodoAction,
-	emptyTodoState,
-	normalizeTodoArgs,
-	reconstructTodoState,
-	renderTodoWidget,
-	TODO_WIDGET_KEY,
-	type TodoParams,
-	type TodoState,
-} from "./lib/todo.ts";
+	applyTaskAction,
+	emptyTaskState,
+	normalizeTaskArgs,
+	reconstructTaskState,
+	renderTaskWidget,
+	SPINNER_FRAMES,
+	SPINNER_MS,
+	TASK_WIDGET_KEY,
+	type TaskParams,
+	type TaskState,
+} from "./lib/tasks.ts";
 
-const TODO_PARAMETERS = {
+const TASK_PARAMETERS = {
 	type: "object",
 	properties: {
 		action: {
@@ -59,17 +62,47 @@ const TODO_PARAMETERS = {
 } as const;
 
 export default function (pi: ExtensionAPI) {
-	let state: TodoState = emptyTodoState();
+	let state: TaskState = emptyTaskState();
 	let liveCtx: ExtensionContext | null = null;
+	let spinFrame = 0;
+	let spinTimer: ReturnType<typeof setInterval> | null = null;
+
+	const hasInProgress = () => state.todos.some((todo) => todo.status === "in_progress");
+
+	const stopSpinner = () => {
+		if (spinTimer) clearInterval(spinTimer);
+		spinTimer = null;
+	};
+
+	const paint = (ctx: ExtensionContext) => {
+		const lines = renderTaskWidget(state.todos, ctx.ui.theme, spinFrame);
+		ctx.ui.setWidget(TASK_WIDGET_KEY, lines.length ? lines : undefined);
+	};
 
 	const renderWidget = (ctx: ExtensionContext | null) => {
 		if (!ctx?.ui) return;
-		const lines = renderTodoWidget(state.todos, ctx.ui.theme);
-		ctx.ui.setWidget(TODO_WIDGET_KEY, lines.length ? lines : undefined);
+		if (!hasInProgress()) {
+			stopSpinner();
+			spinFrame = 0;
+		}
+		paint(ctx);
+		if (hasInProgress() && !spinTimer) {
+			spinTimer = setInterval(() => {
+				const c = liveCtx;
+				if (!c?.ui || !hasInProgress()) {
+					stopSpinner();
+					return;
+				}
+				spinFrame = (spinFrame + 1) % SPINNER_FRAMES.length;
+				paint(c);
+			}, SPINNER_MS);
+		}
 	};
 
 	const reconstruct = (ctx: ExtensionContext) => {
-		state = reconstructTodoState(ctx.sessionManager.getBranch());
+		stopSpinner();
+		spinFrame = 0;
+		state = reconstructTaskState(ctx.sessionManager.getBranch());
 		liveCtx = ctx;
 		renderWidget(ctx);
 	};
@@ -77,26 +110,38 @@ export default function (pi: ExtensionAPI) {
 	pi.on("session_start", async (_event, ctx) => reconstruct(ctx));
 	pi.on("session_tree", async (_event, ctx) => reconstruct(ctx));
 	pi.on("session_shutdown", async () => {
+		stopSpinner();
 		liveCtx = null;
 	});
 
+	// Sección propia del system prompt (pi la parchea por diff sin invalidar el resto).
+	pi.on("before_agent_start", (event) => {
+		event.systemPromptOptions.sections.tasks = [
+			"Workflow obligatorio con el tool `tasks` (lista visible sobre el editor):",
+			'- Si la petición requiere 2+ pasos o 2+ tool calls, ANTES de tocar archivos crea el plan con `tasks` action "set" (lista completa; los ids se asignan solos).',
+			'- Marca una tarea `in_progress` con action "update" antes de empezar a trabajar en ella; márcala `completed` solo después de verificar el resultado, y pasa a la siguiente.',
+			'- Mantén la lista al día si cambia el alcance (add/update/remove) y ciérrala con "clear" al terminar o abandonar el plan.',
+			"- Omite la lista solo en respuestas triviales de un solo paso.",
+		].join("\n");
+	});
+
 	pi.registerTool({
-		name: "todo",
-		label: "Todo",
+		name: "tasks",
+		label: "Tasks",
 		description:
 			"Maintain an updatable task list visible above the editor. Actions: set (replace the full list from items), add (append text), update (change status/text by id), remove (delete id), clear, list. Statuses: pending, in_progress, completed. Use it to plan multi-step work, mark the current task in_progress, and mark tasks completed only when the work is done and verified.",
-		promptSnippet: "Maintain the visible todo task list with set/add/update/remove/clear/list",
+		promptSnippet: "Maintain the visible tasks list with set/add/update/remove/clear/list",
 		promptGuidelines: [
-			"Use todo to break multi-step work into a task list before starting and keep the list updated as tasks begin and finish.",
-			'Use todo with action "update" to mark a task in_progress when starting it and completed only after verifying the work; keep the visible list accurate.',
+			"Use tasks to create a visible task list before starting any request that needs 2+ steps or 2+ tool calls, and keep it updated as tasks begin and finish.",
+			'Use tasks with action "update" to mark a task in_progress before working on it and completed only after verifying the work; clear the list when the plan is done.',
 		],
-		parameters: TODO_PARAMETERS as never,
+		parameters: TASK_PARAMETERS as never,
 		executionMode: "sequential",
-		prepareArguments: (args) => normalizeTodoArgs(args) as never,
+		prepareArguments: (args) => normalizeTaskArgs(args) as never,
 		async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
 			// SAFETY: pi passes the tool context here; tests may omit it and rely on liveCtx.
 			const c = (ctx as unknown as ExtensionContext | undefined) ?? liveCtx;
-			const result = applyTodoAction(state, params as TodoParams);
+			const result = applyTaskAction(state, params as TaskParams);
 			state = result.state;
 			if (c) {
 				liveCtx = c;

@@ -1,8 +1,7 @@
 /**
  * network-ip — IPs del equipo: local → gateway → pública.
  * Helpers puros + stdlib (Node >= 22), sin deps.
- * El render vive en el footer de tok-per-second (cadena con bandera del país)
- * y el comando /ip en extensions/network-ip.ts.
+ * El render vive en el footer de tok-per-second (cadena con código de país).
  *
  * ponytail: un solo proveedor (ipwho.is, HTTPS) que da IP + país en un
  * request; si algún día molesta el límite, añadir un fallback y parsear
@@ -36,15 +35,10 @@ export function parseIp(body: string): string | null {
 	return isIP(t) ? t : null;
 }
 
-// 'CL' -> 🇨🇱 (par de regional indicators, U+1F1E6 + offset de la letra).
-export function flagEmoji(countryCode: string | null): string | null {
+// 'cl' -> 'CL'; null si no es un código de país de 2 letras.
+export function countryTag(countryCode: string | null): string | null {
 	if (!countryCode || !/^[A-Za-z]{2}$/.test(countryCode)) return null;
-	const base = 0x1f1e6;
-	const upper = countryCode.toUpperCase();
-	return (
-		String.fromCodePoint(base + upper.charCodeAt(0) - 65) +
-		String.fromCodePoint(base + upper.charCodeAt(1) - 65)
-	);
+	return countryCode.toUpperCase();
 }
 
 // JSON de ipwho.is; devuelve null si no es una IP válida (HTML, error, etc.).
@@ -149,13 +143,13 @@ export async function getGatewayIp(
 
 /**
  * Texto de la cadena local → gateway → externa. Usa `?` si falta un tramo
- * y bandera del país en la externa (🌐 si el proveedor no dio país).
+ * y el código de país tras la externa (`(?)` si el proveedor no dio país).
  */
 export function formatNetworkChain(chain: NetworkChain): string {
 	const local = chain.localIp ?? "?";
 	const gateway = chain.gatewayIp ?? "?";
 	const external = chain.externalIp
-		? `${flagEmoji(chain.externalIp.countryCode) ?? "🌐"} ${chain.externalIp.ip}`
+		? `${chain.externalIp.ip} (${countryTag(chain.externalIp.countryCode) ?? "?"})`
 		: "?";
 	return `${local} → ${gateway} → ${external}`;
 }

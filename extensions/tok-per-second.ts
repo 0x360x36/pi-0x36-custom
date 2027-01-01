@@ -6,7 +6,7 @@
  * ctx.ui.setFooter() para replicar el footer nativo (pwd + stats + modelo)
  * y añadir una tercera línea alineada a la derecha, justo bajo el nombre
  * del modelo seleccionado — tok/s live, max y avg con gradiente. La IP
- * pública (`🌐`) va a la izquierda de esa línea, bajo la info de consumo.
+ * pública va a la izquierda de esa línea, bajo la info de consumo.
  *
  * Estimación chars/4 y gradiente:
  *   0 tok/s   → rojo   #ff0000
@@ -436,7 +436,7 @@ export default function (pi: ExtensionAPI) {
 					// tamaño del directorio a la derecha del estado de git — blanco→rojo 0–5 GB
 					if (dirBytes !== null) {
 						const human = formatBytes(dirBytes);
-						pwd += ` ${sizeGradientFg(`📦 ${human}`, dirBytes)}`;
+						pwd += ` ${sizeGradientFg(human, dirBytes)}`;
 					}
 					const sessionName = liveCtx!.sessionManager.getSessionName();
 					if (sessionName) pwd += theme.fg("dim", ` • ${sessionName}`);

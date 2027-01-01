@@ -1,7 +1,7 @@
 import assert from "node:assert";
 import {
 	fetchExternalIp,
-	flagEmoji,
+	countryTag,
 	formatNetworkChain,
 	getGatewayIp,
 	getLocalIp,
@@ -22,13 +22,13 @@ assert.equal(parseIp(""), null);
 assert.equal(parseIp("999.1.1.1"), null);
 assert.equal(parseIp("<html>nginx</html>"), null);
 
-// flagEmoji — dos regional indicators; sin país válido devuelve null
-assert.equal(flagEmoji("CL"), "🇨🇱");
-assert.equal(flagEmoji("cl"), "🇨🇱");
-assert.equal(flagEmoji(null), null);
-assert.equal(flagEmoji(""), null);
-assert.equal(flagEmoji("X"), null);
-assert.equal(flagEmoji("CHL"), null);
+// countryTag — código de país en corchetes; sin país válido devuelve null
+assert.equal(countryTag("CL"), "CL");
+assert.equal(countryTag("cl"), "CL");
+assert.equal(countryTag(null), null);
+assert.equal(countryTag(""), null);
+assert.equal(countryTag("X"), null);
+assert.equal(countryTag("CHL"), null);
 
 // parseIpInfo — éxito / fallo / sin país / basura
 assert.deepEqual(
@@ -125,7 +125,7 @@ assert.equal(
 		gatewayIp: "192.168.1.1",
 		externalIp: { ip: "198.51.100.9", countryCode: "CL" },
 	}),
-	"192.168.1.42 → 192.168.1.1 → 🇨🇱 198.51.100.9",
+	"192.168.1.42 → 192.168.1.1 → 198.51.100.9 (CL)",
 );
 assert.equal(
 	formatNetworkChain({
@@ -133,7 +133,7 @@ assert.equal(
 		gatewayIp: "192.168.1.1",
 		externalIp: { ip: "198.51.100.9", countryCode: null },
 	}),
-	"192.168.1.42 → 192.168.1.1 → 🌐 198.51.100.9",
+	"192.168.1.42 → 192.168.1.1 → 198.51.100.9 (?)",
 );
 assert.equal(
 	formatNetworkChain({
