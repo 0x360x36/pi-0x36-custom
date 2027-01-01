@@ -388,10 +388,16 @@ export function usagePctColor(
 	return "success";
 }
 
-export interface UsageSnapshot {
-	window5hPct: number;
-	window7dPct: number;
-	planUsedPct: number;
+export type UsageSnapshot = Pick<
+	ProviderUsage,
+	"window5hPct" | "window7dPct" | "planUsedPct"
+>;
+
+/** Baseline de la sesión + marcas de reset para re-anclarla al cambiar la ventana. */
+export interface UsageBaseline extends UsageSnapshot {
+	resets5hAt: string | null;
+	resets7dAt: string | null;
+	periodEnd: string | null;
 }
 
 export interface UsageStyle {
@@ -401,19 +407,72 @@ export interface UsageStyle {
 	delta?: (text: string) => string;
 }
 
+function roundPct(value: number): number {
+	return Math.round(value * 100) / 100;
+}
+
 /** Porcentaje con hasta 2 decimales, sin ceros sobrantes (30, 1.16, 1.5). */
 export function formatUsagePct(value: number): string {
 	if (!Number.isFinite(value)) return "0%";
-	return `${Math.round(value * 100) / 100}%`;
+	return `${roundPct(value)}%`;
 }
 
 function formatSessionDelta(
 	value: number,
 	baseline: number | undefined,
 ): string | null {
-	if (baseline === undefined || !Number.isFinite(baseline)) return null;
-	const delta = Math.round((value - baseline) * 100) / 100;
+	if (
+		baseline === undefined ||
+		!Number.isFinite(baseline) ||
+		!Number.isFinite(value)
+	)
+		return null;
+	// redondea ambos lados como se muestran para que el delta coincida con lo visible
+	const delta = roundPct(roundPct(value) - roundPct(baseline));
 	return delta > 0 ? `+${delta}%` : null;
+}
+
+function anchorWindow(
+	prevPct: number | undefined,
+	prevReset: string | null | undefined,
+	pct: number,
+	reset: string | null,
+): number {
+	// ventana nueva o consumo reiniciado: el baseline arranca de cero acá
+	if (prevPct === undefined || pct < prevPct) return pct;
+	// sin marca de reset (null) no se puede detectar por timestamp: decide la caída del %
+	if (prevReset && reset && reset !== prevReset) return pct;
+	return prevPct;
+}
+
+/** Mantiene el baseline de la sesión y lo re-ancla cuando una ventana se resetea. */
+export function updateUsageBaseline(
+	prev: UsageBaseline | null,
+	usage: ProviderUsage,
+): UsageBaseline {
+	return {
+		window5hPct: anchorWindow(
+			prev?.window5hPct,
+			prev?.resets5hAt,
+			usage.window5hPct,
+			usage.resets5hAt,
+		),
+		window7dPct: anchorWindow(
+			prev?.window7dPct,
+			prev?.resets7dAt,
+			usage.window7dPct,
+			usage.resets7dAt,
+		),
+		planUsedPct: anchorWindow(
+			prev?.planUsedPct,
+			prev?.periodEnd,
+			usage.planUsedPct,
+			usage.periodEnd,
+		),
+		resets5hAt: usage.resets5hAt,
+		resets7dAt: usage.resets7dAt,
+		periodEnd: usage.periodEnd,
+	};
 }
 
 export function formatUsageStatus(
@@ -424,7 +483,7 @@ export function formatUsageStatus(
 	const color = style.color ?? ((_p: number, text: string) => text);
 	const dim = style.dim ?? ((text: string) => text);
 	const accent = style.accent ?? dim;
-	const deltaStyle = style.delta ?? ((text: string) => text);
+	const deltaStyle = style.delta ?? accent;
 	const segment = (name: string, value: number, base: number | undefined) => {
 		const delta = formatSessionDelta(value, base);
 		const suffix = delta ? ` ${deltaStyle(delta)}` : "";

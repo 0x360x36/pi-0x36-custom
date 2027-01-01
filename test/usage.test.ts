@@ -17,6 +17,7 @@ import {
 	parseOpenKodoConfig,
 	parseUsage,
 	resolveConfigValue,
+	updateUsageBaseline,
 	usageBar,
 	usageEndpoint,
 	usagePctColor,
@@ -399,6 +400,54 @@ assert.equal(
 	}),
 	"*Pro*[ · ][5h] <success>██░░░░░░ <success>31.23%[ · ][7d] <success>██░░░░░░ <success>20.5%[ · ][plan] <success>░░░░░░░░ <success>5%",
 );
+// pct y delta redondeados igual: si lo visible no cambia, no hay +%
+assert.equal(
+	formatUsageStatus(
+		{ ...parseUsage(sampleBody)!, window5hPct: 30.014 },
+		deltaStyle,
+		{ window5hPct: 30.006, window7dPct: 20, planUsedPct: 5 },
+	),
+	"*Pro*[ · ][5h] <success>██░░░░░░ <success>30.01%[ · ][7d] <success>██░░░░░░ <success>20%[ · ][plan] <success>░░░░░░░░ <success>5%",
+);
+// valor no finito no produce +Infinity%
+assert.ok(
+	!formatUsageStatus(
+		{ ...parseUsage(sampleBody)!, window5hPct: Number.POSITIVE_INFINITY },
+		deltaStyle,
+		{ window5hPct: 10, window7dPct: 20, planUsedPct: 5 },
+	).includes("Infinity"),
+);
+
+// baseline de sesión: se conserva mientras la ventana no resetee
+const baseUsage = parseUsage(sampleBody)!;
+const firstBaseline = updateUsageBaseline(null, baseUsage);
+assert.deepEqual(firstBaseline, {
+	window5hPct: 30,
+	window7dPct: 20,
+	planUsedPct: 5,
+	resets5hAt: "2026-01-01T05:00:00Z",
+	resets7dAt: "2026-01-08T00:00:00Z",
+	periodEnd: "2026-02-01T00:00:00Z",
+});
+assert.equal(
+	updateUsageBaseline(firstBaseline, { ...baseUsage, window5hPct: 35 })
+		.window5hPct,
+	30,
+);
+// reset de 5h (cambia resets_5h_at): re-ancla solo esa ventana
+const after5hReset = updateUsageBaseline(firstBaseline, {
+	...baseUsage,
+	window5hPct: 12,
+	resets5hAt: "2026-01-01T10:00:00Z",
+});
+assert.equal(after5hReset.window5hPct, 12);
+assert.equal(after5hReset.window7dPct, 20);
+// reset sin marca (plan de Command Code): re-ancla al bajar el %
+assert.equal(
+	updateUsageBaseline(firstBaseline, { ...baseUsage, planUsedPct: 0 })
+		.planUsedPct,
+	0,
+);
 assert.equal(
 	formatUsageStatus(
 		{ ...parseUsage(sampleBody)!, plan: "" },
@@ -543,11 +592,18 @@ try {
 		assert.match(latestUsage() ?? "", /usage openkodo ⚠ HTTP 401/);
 		assert.equal(calls.length, 3);
 
+		// recuperarse del error conserva el baseline de la sesión
+		failNext = false;
+		fire("model_select", { model: { provider: "openkodo" } });
+		await waitFor(() => latestUsage()?.includes("+5.5%") === true);
+		assert.match(latestUsage() ?? "", /5h ███░░░░░ 35\.5% \+5\.5%/);
+		assert.equal(calls.length, 4);
+
 		// cambiar a otro proveedor limpia status y no vuelve a consultar
 		fire("model_select", { model: { provider: "llamacpp" } });
 		assert.deepEqual(statuses.at(-1), ["usage", undefined]);
 		await new Promise((r) => setTimeout(r, 10));
-		assert.equal(calls.length, 3);
+		assert.equal(calls.length, 4);
 
 		// commandcode: consulta credits + summary y pinta sus propias barras
 		failNext = false;
@@ -574,6 +630,20 @@ try {
 		// volver a otro proveedor limpia el status de commandcode
 		fire("model_select", { model: { provider: "llamacpp" } });
 		assert.deepEqual(statuses.at(-1), ["usage", undefined]);
+
+		// volver a openkodo arranca baseline nuevo: sin delta viejo
+		openkodoBody = JSON.stringify({
+			plan: "Pro",
+			plan_used_pct: 6,
+			window_5h_used_pct: 40,
+			window_7d_used_pct: 21,
+		});
+		fire("model_select", { model: { provider: "openkodo" } });
+		await waitFor(() => latestUsage()?.includes("Pro") === true);
+		assert.equal(
+			latestUsage(),
+			"Pro · 5h ███░░░░░ 40% · 7d ██░░░░░░ 21% · plan ░░░░░░░░ 6%",
+		);
 	} finally {
 		fire("session_shutdown", {});
 	}

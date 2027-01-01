@@ -23,11 +23,12 @@ import {
 	loadCommandCodeConfig,
 	loadOpenKodoConfig,
 	OPENKODO_PROVIDER,
+	updateUsageBaseline,
 	usageEndpoint,
 	usagePctColor,
 	USAGE_POLL_MS,
 	USAGE_STATUS_KEY,
-	type UsageSnapshot,
+	type UsageBaseline,
 } from "./lib/usage.ts";
 
 type UsageProvider = typeof OPENKODO_PROVIDER | typeof COMMANDCODE_PROVIDER;
@@ -86,7 +87,7 @@ export default function (pi: ExtensionAPI) {
 	let inFlight = false;
 	let generation = 0;
 	let activeProvider: UsageProvider | null = null;
-	let baseline: UsageSnapshot | null = null;
+	let baseline: UsageBaseline | null = null;
 
 	const stop = (clearStatus: boolean) => {
 		if (timer) clearInterval(timer);
@@ -119,11 +120,7 @@ export default function (pi: ExtensionAPI) {
 					? await fetchOpenKodoUsage(cfg.apiKey, usageEndpoint(cfg.baseUrl))
 					: await fetchCommandCodeUsage(cfg.apiKey, cfg.baseUrl);
 			if (gen !== generation) return;
-			baseline ??= {
-				window5hPct: usage.window5hPct,
-				window7dPct: usage.window7dPct,
-				planUsedPct: usage.planUsedPct,
-			};
+			baseline = updateUsageBaseline(baseline, usage);
 			ctx.ui.setStatus(
 				USAGE_STATUS_KEY,
 				formatUsageStatus(usage, styleFor(ctx), baseline),
