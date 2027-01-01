@@ -17,8 +17,6 @@
 | `extensions/lib/network-ip.ts` | lib | Helpers `parseIp`/`parseIpInfo`/`flagEmoji`/`fetchExternalIp`/`getLocalIp`/`getGatewayIp`/`formatNetworkChain` para `network-ip`: stdlib `fetch` + `isIP` + `os.networkInterfaces`, gateway por `route` (macOS) / `ip route` (Linux) / `route print` (Windows), timeout 5s, un solo proveedor `ipwho.is` (HTTPS, IP + `country_code`), `'CL'` → 🇨🇱, fetch inyectable para tests sin red. |
 | `extensions/lib/git.ts` | lib | Helpers puros `parsePorcelain`/`branchSegment` y poller git para `tok-per-second`. |
 | `extensions/exit-alias.ts` | extension | Adds a `/exit` command as an alias for quitting pi cleanly. |
-| `extensions/diff.ts` | extension | **Cambios por líneas de todo el repo**: comando `/diff` muestra u oculta en un widget **sobre el campo de texto** los archivos modificados en el repositorio respecto a `HEAD` (staged + unstaged + untracked, sin ignorados) con sus líneas añadidas/eliminadas (`+N` en verde, `-M` en rojo) y el total. Mientras el widget está visible se refresca tras cada tool exitosa (no con errores). |
-| `extensions/lib/diff.ts` | lib | Helpers `diffLineStats` (Myers sobre líneas, `null` = archivo inexistente, fallback para reescrituras gigantes), `parseNumstatZ`, `collectRepoChanges` (git vs `HEAD` + untracked) y `formatChangesReport` (con pintado opcional verde/rojo) para `/diff`. |
 | `prompts/expoc.md` | prompt template | Builds an exploit / PoC for a given CVE: recon via web search, root-cause analysis from patch diffs, primitive mapping, and minimal trigger payload. |
 | `prompts/threat.md` | prompt template | Threat-intel search for a CVE: targeted industries, attacked countries (ISO-3166), and exploit/PoC references with source URLs. |
 | `test/exec-time.test.ts` | test | Self-check de `formatDuration`/`ExecTimer` y del wiring de eventos de `exec-time` con pi/ctx falsos (`node test/exec-time.test.ts`). |
@@ -26,7 +24,6 @@
 | `test/branch-status.test.ts` | test | Assert-based self-check for the footer branch segment (`node test/branch-status.test.ts`). |
 | `test/dir-size.test.ts` | test | Assert-based self-check para `formatBytes`/`parseDuArgs`/`getDirSize` (`node test/dir-size.test.ts`). |
 | `test/network-ip.test.ts` | test | Self-check de `parseIp`/`parseIpInfo`/`flagEmoji`/`fetchExternalIp` (fetch falso, sin red real), `getLocalIp`, parsers de gateway y `formatNetworkChain` (`node test/network-ip.test.ts`). |
-| `test/diff.test.ts` | test | Self-check de `diffLineStats`/`parseNumstatZ`/`collectRepoChanges`/`formatChangesReport` y del wiring `/diff`: widget con colores, toggle y refresco en vivo, repo git real con staged/unstaged/untracked/bajas, sin repo y sesión (`node test/diff.test.ts`). |
 | `test/usage.test.ts` | test | Self-check de `parseUsage`/`usageEndpoint`/`parseOpenKodoConfig`/`fetchOpenKodoUsage`, helpers de Command Code (`commandCodeEndpoints`/`parseCommandCodeCredits`/`parseCommandCodeSummary`/`buildCommandCodeUsage`/`fetchCommandCodeUsage`), `usageBar`/`formatUsagePct`/`updateUsageBaseline`/`formatUsageStatus` y del wiring de `usage` con pi/ctx/fetch falsos y `models.json` temporal (`node test/usage.test.ts`). |
 
 ## Requirements
@@ -71,7 +68,6 @@ Verify with `pi list`, then restart pi (or start a new session) for extensions t
 | IPs del equipo | `192.168.1.42 → 192.168.1.1 → 🇨🇱 1.2.3.4` en la línea de tok/s, a la izquierda y bajo la info de consumo (refresco cada 5 min); `/ip` consulta al momento |
 | uso del proveedor | con proveedor `openkodo` o `commandcode`, línea de status con plan y barras de consumo `5h`, `7d` y `plan` (ej. `Go · 5h ░░░░░░░░ 2% · 7d ██░░░░░░ 29% · plan ██░░░░░░ 21%` / `Command Code · 5h ░░░░░░░░ 1% · 7d ░░░░░░░░ 1% · plan ░░░░░░░░ 1%`), en su propia línea al final del footer (bajo tiempos/estadísticas), refresco cada 45s; con otros proveedores no se muestra |
 | quit | `/exit` |
-| cambios del repo | `/diff` — muestra/oculta widget sobre el editor con todos los cambios del repositorio respecto a `HEAD` (staged + unstaged + untracked), diff neto por archivo (`+N` verde / `-M` rojo) y total; se actualiza en vivo mientras está visible |
 | CVE exploit / PoC | `/expoc` then provide a CVE ID |
 | CVE threat intel | `/threat` then provide a CVE ID |
 
@@ -83,7 +79,6 @@ node test/tokps.test.ts          # self-check for the tok/s calculations
 node test/branch-status.test.ts  # self-check for the footer branch segment
 node test/dir-size.test.ts       # self-check for dir-size (GB/MB/KB)
 node test/network-ip.test.ts    # self-check for network-ip (fetch falso, sin red)
-node test/diff.test.ts           # self-check for diff (/diff por líneas del repo)
 node test/usage.test.ts         # self-check for usage (barras de uso de OpenKodo / Command Code)
 ```
 
