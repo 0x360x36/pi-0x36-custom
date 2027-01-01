@@ -5,7 +5,7 @@
 
 import { execFile } from "node:child_process";
 import { readdir, lstat } from "node:fs/promises";
-import { join, relative, resolve, sep, isAbsolute } from "node:path";
+import { join, resolve } from "node:path";
 
 export const KILO = 1024;
 export const MEGA = 1024 * 1024;
@@ -18,10 +18,6 @@ export const DU_POLL_MS = 15000;
 export function sizeGradientRgb(bytes: number): { r: number; g: number; b: number } {
 	const f = Math.min(1, Math.max(0, bytes / MAX_BYTES));
 	return { r: 255, g: Math.round(255 * (1 - f)), b: Math.round(255 * (1 - f)) };
-}
-export function sizeGradientHex(bytes: number): string {
-	const { r, g, b } = sizeGradientRgb(bytes);
-	return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
 }
 export function sizeGradientFg(text: string, bytes: number): string {
 	const { r, g, b } = sizeGradientRgb(bytes);
@@ -64,7 +60,10 @@ export function parseDuArgs(raw: string, cwd: string): { target: string; unit?: 
 			else if (["mb", "mega", "megas"].includes(v)) unit = "mb";
 			else if (["kb", "kilo", "kilos"].includes(v)) unit = "kb";
 			else if (["bytes", "b"].includes(v)) unit = "bytes";
-			else unit = undefined;
+			else if (["auto", "human", "humano"].includes(v)) unit = undefined;
+			else throw new Error(`Unidad desconocida: ${v}`);
+		} else if (lower.startsWith("-")) {
+			throw new Error(`Opción desconocida: ${token}`);
 		} else if (!target) {
 			target = token;
 		}
@@ -73,29 +72,20 @@ export function parseDuArgs(raw: string, cwd: string): { target: string; unit?: 
 	return { target: resolved, unit };
 }
 
-export function formatCwdShort(cwd: string): string {
-	const home = process.env.HOME || process.env.USERPROFILE;
-	if (!home) return cwd;
-	try {
-		const rcwd = resolve(cwd);
-		const rhome = resolve(home);
-		const rel = relative(rhome, rcwd);
-		const inside = rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
-		if (!inside) return cwd;
-		return rel === "" ? "~" : `~${sep}${rel}`;
-	} catch {
-		return cwd;
-	}
-}
+type DuResult = { bytes: number } | { timedOut: true } | null;
 
-function tryDu(flags: string[], target: string): Promise<number | null> {
+function tryDu(flags: string[], target: string): Promise<DuResult> {
 	return new Promise((res) => {
 		execFile("du", [...flags, target], { timeout: 8000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout) => {
-			if (err || !stdout) return res(null);
+			if (err) {
+				const e = err as { killed?: boolean };
+				return res(e.killed ? { timedOut: true } : null);
+			}
+			if (!stdout) return res(null);
 			const first = stdout.trim().split(/\s+/)[0];
 			const n = Number(first);
 			if (!Number.isFinite(n)) return res(null);
-			res(n);
+			res({ bytes: n });
 		});
 	});
 }
@@ -114,15 +104,24 @@ async function fallbackSize(root: string): Promise<number> {
 				const entries = await readdir(cur);
 				for (const e of entries) stack.push(join(cur, e));
 			}
-		} catch {}
+		} catch {
+			// archivo desaparecido o sin permiso durante el walk: se omite
+		}
 	}
 	return total;
 }
 
 export async function getDirSize(target: string): Promise<number> {
+	await lstat(target);
 	const b = await tryDu(["-sb"], target);
-	if (b !== null) return b;
+	if (b) {
+		if ("timedOut" in b) throw new Error(`du timed out: ${target}`);
+		return b.bytes;
+	}
 	const k = await tryDu(["-sk"], target);
-	if (k !== null) return k * KILO;
+	if (k) {
+		if ("timedOut" in k) throw new Error(`du timed out: ${target}`);
+		return k.bytes * KILO;
+	}
 	return fallbackSize(target);
 }

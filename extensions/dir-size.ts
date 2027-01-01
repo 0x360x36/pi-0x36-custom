@@ -11,10 +11,6 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { resolve } from "node:path";
 import { formatBytes, getDirSize, parseDuArgs } from "./lib/dir-size.ts";
 
-// re-export helpers para que `import ... from "../extensions/dir-size.ts"` siga funcionando en tests viejos
-export { DU_POLL_MS, formatBytes, formatCwdShort, getDirSize, parseDuArgs, sizeGradientFg, sizeGradientHex, sizeGradientRgb } from "./lib/dir-size.ts";
-export { KILO, MEGA, GIGA, MAX_GB, MAX_BYTES } from "./lib/dir-size.ts";
-
 export default function (pi: ExtensionAPI) {
 	let liveCtx: ExtensionContext | null = null;
 
@@ -27,14 +23,16 @@ export default function (pi: ExtensionAPI) {
 	});
 
 	const duHandler = async (args: string, ctx: ExtensionContext) => {
-		const { target, unit } = parseDuArgs(args ?? "", ctx.cwd);
-		ctx.ui.notify(`Calculando tamaño de ${target}…`, "info");
+		let target = ctx.cwd;
 		try {
+			const parsed = parseDuArgs(args ?? "", ctx.cwd);
+			target = parsed.target;
+			ctx.ui.notify(`Calculando tamaño de ${target}…`, "info");
 			const bytes = await getDirSize(target);
-			const formatted = formatBytes(bytes, unit ? { unit } : undefined);
+			const formatted = formatBytes(bytes, parsed.unit ? { unit: parsed.unit } : undefined);
 			const auto = formatBytes(bytes);
 			const msg =
-				unit && unit !== "auto"
+				parsed.unit && parsed.unit !== "auto"
 					? `${formatted} — ${target} (${bytes} bytes, auto: ${auto})`
 					: `${auto} — ${target} (${bytes} bytes)`;
 			ctx.ui.notify(msg, "info");
@@ -70,6 +68,7 @@ export default function (pi: ExtensionAPI) {
 			additionalProperties: false,
 		} as never,
 		async execute(_id, params, _signal, _onUpdate, ctx) {
+			// SAFETY: pi passes the tool context here; tests may omit it and rely on liveCtx.
 			const c = (ctx as unknown as ExtensionContext) ?? liveCtx;
 			const cwd = (c as ExtensionContext | null)?.cwd ?? liveCtx?.cwd ?? process.cwd();
 			const target = params.path ? resolve(cwd, params.path) : cwd;

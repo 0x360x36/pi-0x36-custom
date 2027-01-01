@@ -113,6 +113,7 @@ try {
 	// cambios del repo: edit unstaged + untracked + delete
 	writeFileSync(a, "one\nTWO\nthree\n");
 	writeFileSync(newFile, "a\nb\n");
+	writeFileSync(join(root, "pic.png"), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 10, 10, 10, 1, 2]));
 	rmSync(gone);
 
 	await commands.diff.handler("", ctx);
@@ -125,6 +126,7 @@ try {
 	assert.ok(report.includes('  new.txt  [success:+2] [error:-0]'));
 	assert.ok(report.includes('Total: [success:+3] [error:-3] líneas'));
 	assert.ok(!report.includes("untouched"));
+	assert.ok(!report.includes("pic.png"));
 
 	// visible: un tool_result exitoso refresca el widget en tiempo real
 	writeFileSync(newFile, "a\nb\nc\n");

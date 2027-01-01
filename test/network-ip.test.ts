@@ -32,15 +32,15 @@ assert.equal(flagEmoji("CHL"), null);
 
 // parseIpInfo — éxito / fallo / sin país / basura
 assert.deepEqual(
-	parseIpInfo('{"status":"success","countryCode":"CL","query":"191.113.62.35"}'),
+	parseIpInfo('{"success":true,"country_code":"CL","ip":"191.113.62.35"}'),
 	{ ip: "191.113.62.35", countryCode: "CL" },
 );
 assert.deepEqual(
-	parseIpInfo('{"status":"success","countryCode":null,"query":"2001:db8::1"}'),
+	parseIpInfo('{"success":true,"country_code":null,"ip":"2001:db8::1"}'),
 	{ ip: "2001:db8::1", countryCode: null },
 );
-assert.equal(parseIpInfo('{"status":"fail","message":"private range"}'), null);
-assert.equal(parseIpInfo('{"status":"success","query":"not-an-ip"}'), null);
+assert.equal(parseIpInfo('{"success":false,"message":"private range"}'), null);
+assert.equal(parseIpInfo('{"success":true,"ip":"not-an-ip"}'), null);
 assert.equal(parseIpInfo("<html>nginx</html>"), null);
 assert.equal(parseIpInfo("null"), null);
 
@@ -58,7 +58,7 @@ const fake: FetchLike = (url) => {
 	return Promise.resolve({
 		ok: true,
 		status: 200,
-		text: async () => '{"status":"success","countryCode":"CL","query":"198.51.100.9"}',
+		text: async () => '{"success":true,"country_code":"CL","ip":"198.51.100.9"}',
 	});
 };
 assert.deepEqual(await fetchExternalIp(fake), { ip: "198.51.100.9", countryCode: "CL" });

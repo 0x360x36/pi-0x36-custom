@@ -4,7 +4,7 @@
  */
 
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { createReadStream } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { promisify } from "node:util";
 
@@ -158,6 +158,46 @@ export function parseNumstatZ(stdout: string, root: string): ChangeEntry[] {
 	return entries;
 }
 
+// Cuenta líneas de un untracked en streaming; null si es binario (NUL) o ilegible.
+function countUntrackedLines(path: string): Promise<number | null> {
+	return new Promise((resolve) => {
+		let lines = 0;
+		let hasBytes = false;
+		let prev = -1;
+		let settled = false;
+		const done = (value: number | null) => {
+			if (settled) return;
+			settled = true;
+			resolve(value);
+		};
+		const stream = createReadStream(path);
+		stream.on("data", (chunk: Buffer | string) => {
+			const buf = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+			if (!buf.length) return;
+			if (buf.includes(0)) {
+				stream.destroy();
+				done(null);
+				return;
+			}
+			hasBytes = true;
+			for (const byte of buf) {
+				if (byte === 0x0a) {
+					if (prev !== 0x0d) lines++;
+				} else if (byte === 0x0d) {
+					lines++;
+				}
+				prev = byte;
+			}
+		});
+		stream.on("end", () => {
+			if (!hasBytes) return done(0);
+			const trailingBreak = prev === 0x0a || prev === 0x0d;
+			done(lines + (trailingBreak ? 0 : 1));
+		});
+		stream.on("error", () => done(null));
+	});
+}
+
 /**
  * Todos los cambios del repo en `cwd`: tracked (staged+unstaged) contra HEAD
  * y archivos untracked (sin ignorados), con +N -M por archivo.
@@ -189,16 +229,8 @@ export async function collectRepoChanges(cwd: string): Promise<ChangeEntry[]> {
 		for (const rel of untracked.split("\0")) {
 			if (!rel) continue;
 			const path = resolve(root, rel);
-			let content: string;
-			try {
-				content = await readFile(path, "utf8");
-			} catch {
-				continue;
-			}
-			const stats = diffLineStats(null, content);
-			if (stats.additions || stats.deletions) {
-				entries.push({ path, ...stats });
-			}
+			const lines = await countUntrackedLines(path);
+			if (lines) entries.push({ path, additions: lines, deletions: 0 });
 		}
 	}
 	return entries;

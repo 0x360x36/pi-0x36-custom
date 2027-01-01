@@ -1,4 +1,4 @@
-import { branchSegment } from "../extensions/lib/git.ts";
+import { branchSegment, parsePorcelain } from "../extensions/lib/git.ts";
 import assert from "node:assert";
 
 // limpio y sincronizado → solo la rama
@@ -48,5 +48,26 @@ assert.deepEqual(painted, [
 	["●", "error"],
 	["]", "white"],
 ]);
+
+// parsePorcelain — cabecera, staged/unstaged/untracked/conflicto e ahead/behind
+assert.deepEqual(parsePorcelain("## main...origin/main\n"), {});
+assert.deepEqual(
+	parsePorcelain(
+		"## main...origin/main [ahead 2, behind 1]\n M a.txt\n?? b.txt\nUU c.txt\n!! ignored\n",
+	),
+	{
+		unstaged: 1,
+		untracked: 1,
+		conflicted: 1,
+		ahead: 2,
+		behind: 1,
+		dirty: true,
+	},
+);
+assert.deepEqual(parsePorcelain("## main\nA  new.txt\nR  old -> new\n"), {
+	staged: 2,
+	dirty: true,
+});
+assert.deepEqual(parsePorcelain("## HEAD (no branch)\n"), {});
 
 console.log("branch-status: all checks passed");

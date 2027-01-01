@@ -45,20 +45,53 @@ export function stripAnsi(s: string): string {
 		.replace(/\x1b\]8;;.*?\x1b\\/g, "")
 		.replace(/\x1b\\/g, "");
 }
+function charWidth(ch: string): number {
+	const cp = ch.codePointAt(0) ?? 0;
+	if (cp === 0x200d || (cp >= 0xfe00 && cp <= 0xfe0f)) return 0;
+	if (cp >= 0x300 && cp <= 0x36f) return 0;
+	if (cp >= 0x1f1e6 && cp <= 0x1f1ff) return 1;
+	if (
+		(cp >= 0x1100 && cp <= 0x115f) ||
+		(cp >= 0x2e80 && cp <= 0xa4cf) ||
+		(cp >= 0xac00 && cp <= 0xd7a3) ||
+		(cp >= 0xf900 && cp <= 0xfaff) ||
+		(cp >= 0xfe10 && cp <= 0xfe19) ||
+		(cp >= 0xfe30 && cp <= 0xfe6f) ||
+		(cp >= 0xff00 && cp <= 0xff60) ||
+		(cp >= 0xffe0 && cp <= 0xffe6) ||
+		(cp >= 0x1f300 && cp <= 0x1faff) ||
+		(cp >= 0x20000 && cp <= 0x3fffd)
+	)
+		return 2;
+	return 1;
+}
 export function visibleWidth(s: string): number {
-	return stripAnsi(s).length;
+	let width = 0;
+	for (const ch of stripAnsi(s)) width += charWidth(ch);
+	return width;
+}
+function takeWidth(text: string, maxWidth: number): string {
+	let out = "";
+	let width = 0;
+	for (const ch of text) {
+		const w = charWidth(ch);
+		if (width + w > maxWidth) break;
+		out += ch;
+		width += w;
+	}
+	return out;
 }
 export function truncateToWidth(
 	s: string,
 	maxWidth: number,
 	ellipsis = "...",
 ): string {
+	if (maxWidth <= 0) return "";
 	if (visibleWidth(s) <= maxWidth) return s;
 	const raw = stripAnsi(s);
-	if (raw.length <= maxWidth) return s;
-	// fallback simple: corta visible y añade ellipsis (preserva ANSI del ellipsis)
-	const keep = Math.max(0, maxWidth - stripAnsi(ellipsis).length);
-	return `${raw.slice(0, keep)}${ellipsis}`;
+	const ellipsisWidth = visibleWidth(ellipsis);
+	if (ellipsisWidth >= maxWidth) return takeWidth(stripAnsi(ellipsis), maxWidth);
+	return `${takeWidth(raw, maxWidth - ellipsisWidth)}${ellipsis}`;
 }
 
 const CHARS_PER_TOKEN = 4;
@@ -120,11 +153,6 @@ export function tokGradientRgb(tps: number): {
 	return { r: 0, g: 255, b: Math.round(255 * f) };
 }
 
-export function tokGradientHex(tps: number): string {
-	const { r, g, b } = tokGradientRgb(tps);
-	return `#${r.toString(16).padStart(2, "0")}${g.toString(16).padStart(2, "0")}${b.toString(16).padStart(2, "0")}`;
-}
-
 function gradientFg(text: string, tps: number): string {
 	const { r, g, b } = tokGradientRgb(tps);
 	return `\x1b[38;2;${r};${g};${b}m${text}\x1b[39m`;
@@ -171,6 +199,102 @@ export function extensionStatusLines(
 	return lines;
 }
 
+type UsageEntry = {
+	type: string;
+	message?: {
+		role: string;
+		usage?: {
+			input: number;
+			output: number;
+			cacheRead: number;
+			cacheWrite: number;
+			cost?: { total: number };
+		};
+	};
+	usage?: {
+		input?: number;
+		output?: number;
+		cacheRead?: number;
+		cacheWrite?: number;
+		cost?: number | { total: number };
+	};
+};
+
+type UsageTotals = {
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+	cost: number;
+};
+
+function sumUsageEntries(entries: UsageEntry[]): {
+	totals: UsageTotals;
+	latestCacheHitRate: number | undefined;
+} {
+	const totals: UsageTotals = {
+		input: 0,
+		output: 0,
+		cacheRead: 0,
+		cacheWrite: 0,
+		cost: 0,
+	};
+	let latestCacheHitRate: number | undefined;
+	for (const entry of entries) {
+		if (
+			entry.type === "message" &&
+			entry.message?.role === "assistant" &&
+			entry.message.usage
+		) {
+			const u = entry.message.usage;
+			totals.input += u.input ?? 0;
+			totals.output += u.output ?? 0;
+			totals.cacheRead += u.cacheRead ?? 0;
+			totals.cacheWrite += u.cacheWrite ?? 0;
+			totals.cost += (u.cost as { total: number } | undefined)?.total ?? 0;
+			const latestPromptTokens =
+				(u.input ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0);
+			latestCacheHitRate =
+				latestPromptTokens > 0
+					? ((u.cacheRead ?? 0) / latestPromptTokens) * 100
+					: undefined;
+		} else if (
+			entry.type === "message" &&
+			entry.message?.role === "toolResult" &&
+			(entry.message as { usage?: unknown }).usage
+		) {
+			const u = (entry.message as { usage: NonNullable<UsageEntry["usage"]> })
+				.usage;
+			totals.input += u.input ?? 0;
+			totals.output += u.output ?? 0;
+			totals.cacheRead += u.cacheRead ?? 0;
+			totals.cacheWrite += u.cacheWrite ?? 0;
+			const c = u.cost;
+			totals.cost +=
+				typeof c === "number"
+					? c
+					: ((c as { total: number } | undefined)?.total ?? 0);
+		} else if (
+			(entry.type === "branch_summary" ||
+				entry.type === "compaction" ||
+				entry.type === "usage") &&
+			entry.usage
+		) {
+			const u = entry.usage;
+			totals.input += u.input ?? 0;
+			totals.output += u.output ?? 0;
+			totals.cacheRead += u.cacheRead ?? 0;
+			totals.cacheWrite += u.cacheWrite ?? 0;
+			const c = u.cost;
+			totals.cost +=
+				typeof c === "number"
+					? c
+					: ((c as { total: number } | undefined)?.total ?? 0);
+		}
+	}
+	return { totals, latestCacheHitRate };
+}
+
 export default function (pi: ExtensionAPI) {
 	let streaming = false; // hay un turno abierto (incluye tool execution)
 	let chars = 0;
@@ -195,6 +319,12 @@ export default function (pi: ExtensionAPI) {
 	let networkChain: NetworkChain = { localIp: null, gatewayIp: null, externalIp: null };
 	let ipPollTimer: ReturnType<typeof setInterval> | null = null;
 	let ipInFlight = false;
+	let sessionGeneration = 0;
+	let usageCache: {
+		key: string;
+		totals: UsageTotals;
+		latestCacheHitRate: number | undefined;
+	} | null = null;
 
 	const ensureDirtyPoller = () => {
 		if (stopGitPoller) return;
@@ -209,14 +339,19 @@ export default function (pi: ExtensionAPI) {
 
 	const refreshDirSize = async () => {
 		if (!liveCtx || dirInFlight) return;
+		const gen = sessionGeneration;
+		const cwd = liveCtx.cwd;
 		dirInFlight = true;
 		try {
-			dirBytes = await getDirSize(liveCtx.cwd);
+			const bytes = await getDirSize(cwd);
+			if (gen !== sessionGeneration) return;
+			dirBytes = bytes;
 			requestRender();
 		} catch {
 			// el footer nunca debe romper la UI; sin tamaño simplemente no se pinta
+		} finally {
+			if (gen === sessionGeneration) dirInFlight = false;
 		}
-		dirInFlight = false;
 	};
 
 	const ensureDirPoller = () => {
@@ -233,6 +368,7 @@ export default function (pi: ExtensionAPI) {
 
 	const refreshNetworkIp = async () => {
 		if (!liveCtx || ipInFlight) return;
+		const gen = sessionGeneration;
 		ipInFlight = true;
 		try {
 			const [localIp, gatewayIp, externalIp] = await Promise.all([
@@ -242,6 +378,7 @@ export default function (pi: ExtensionAPI) {
 				getGatewayIp(),
 				fetchExternalIp().catch(() => null),
 			]);
+			if (gen !== sessionGeneration) return;
 			networkChain = {
 				localIp,
 				gatewayIp,
@@ -249,7 +386,7 @@ export default function (pi: ExtensionAPI) {
 			};
 			requestRender();
 		} finally {
-			ipInFlight = false;
+			if (gen === sessionGeneration) ipInFlight = false;
 		}
 	};
 
@@ -271,11 +408,13 @@ export default function (pi: ExtensionAPI) {
 	const installFooter = (ctx: ExtensionContext) => {
 		liveCtx = ctx;
 		ctx.ui.setFooter((tui, theme, footerData) => {
+			// SAFETY: pi's footer TUI always exposes requestRender; the callback type only guarantees the interface.
 			tuiRef = tui as unknown as { requestRender: () => void };
 			const unsub = footerData.onBranchChange(() => tui.requestRender());
 			return {
 				dispose: () => {
 					unsub();
+					// SAFETY: same TUI object as above, compared by reference to clear tuiRef.
 					if (tuiRef === (tui as unknown as { requestRender: () => void }))
 						tuiRef = null;
 				},
@@ -304,98 +443,31 @@ export default function (pi: ExtensionAPI) {
 					const pwdLine = truncateToWidth(pwd, width, theme.fg("dim", "..."));
 
 					// --- línea 2: stats izquierda + modelo derecha (copia de FooterComponent) ---
-					const usageTotals = {
-						input: 0,
-						output: 0,
-						cacheRead: 0,
-						cacheWrite: 0,
-						cost: 0,
+					// SAFETY: pi's SessionManager exposes these optional methods; the extension ctx type omits them.
+					const sm = liveCtx!.sessionManager as unknown as {
+						getEntries: () => UsageEntry[];
+						getEntryCount?: () => number;
+						getSessionId?: () => string;
+						getLeafId?: () => string | null;
 					};
+					const entryCount = sm.getEntryCount?.();
+					const cacheKey =
+						entryCount === undefined
+							? null
+							: `${sm.getSessionId?.() ?? ""}\u0000${sm.getLeafId?.() ?? ""}\u0000${entryCount}`;
+					let usageTotals: UsageTotals;
 					let latestCacheHitRate: number | undefined;
-					for (const entry of liveCtx!.sessionManager.getEntries() as Array<{
-						type: string;
-						message?: {
-							role: string;
-							usage?: {
-								input: number;
-								output: number;
-								cacheRead: number;
-								cacheWrite: number;
-								cost?: { total: number };
-							};
-						};
-						usage?: {
-							input?: number;
-							output?: number;
-							cacheRead?: number;
-							cacheWrite?: number;
-							cost?: number | { total: number };
-						};
-					}>) {
-						if (
-							entry.type === "message" &&
-							entry.message?.role === "assistant" &&
-							entry.message.usage
-						) {
-							usageTotals.input += entry.message.usage.input ?? 0;
-							usageTotals.output += entry.message.usage.output ?? 0;
-							usageTotals.cacheRead += entry.message.usage.cacheRead ?? 0;
-							usageTotals.cacheWrite += entry.message.usage.cacheWrite ?? 0;
-							usageTotals.cost +=
-								(entry.message.usage.cost as { total: number } | undefined)?.total ?? 0;
-							const latestPromptTokens =
-								(entry.message.usage.input ?? 0) +
-								(entry.message.usage.cacheRead ?? 0) +
-								(entry.message.usage.cacheWrite ?? 0);
-							latestCacheHitRate =
-								latestPromptTokens > 0
-									? ((entry.message.usage.cacheRead ?? 0) / latestPromptTokens) * 100
-									: undefined;
-						} else if (
-							entry.type === "message" &&
-							entry.message?.role === "toolResult" &&
-							(entry.message as { usage?: unknown }).usage
-						) {
-							const u = (
-								entry.message as {
-									usage: {
-										input?: number;
-										output?: number;
-										cacheRead?: number;
-										cacheWrite?: number;
-										cost?: { total: number };
-									};
-								}
-							).usage;
-							usageTotals.input += u.input ?? 0;
-							usageTotals.output += u.output ?? 0;
-							usageTotals.cacheRead += u.cacheRead ?? 0;
-							usageTotals.cacheWrite += u.cacheWrite ?? 0;
-							usageTotals.cost +=
-								(u.cost as { total: number } | undefined)?.total ?? 0;
-						} else if (
-							(entry.type === "branch_summary" || entry.type === "compaction") &&
-							entry.usage
-						) {
-							const u = entry.usage as {
-								input?: number;
-								output?: number;
-								cacheRead?: number;
-								cacheWrite?: number;
-								cost?: number | { total: number };
-							};
-							usageTotals.input += u.input ?? 0;
-							usageTotals.output += u.output ?? 0;
-							usageTotals.cacheRead += u.cacheRead ?? 0;
-							usageTotals.cacheWrite += u.cacheWrite ?? 0;
-							const c = u.cost;
-							usageTotals.cost +=
-								typeof c === "number"
-									? c
-									: ((c as { total: number } | undefined)?.total ?? 0);
-						}
+					if (cacheKey && usageCache?.key === cacheKey) {
+						usageTotals = usageCache.totals;
+						latestCacheHitRate = usageCache.latestCacheHitRate;
+					} else {
+						const computed = sumUsageEntries(sm.getEntries());
+						usageTotals = computed.totals;
+						latestCacheHitRate = computed.latestCacheHitRate;
+						if (cacheKey) usageCache = { key: cacheKey, ...computed };
 					}
 
+					// SAFETY: ExtensionContext carries these optional runtime fields; the public type omits some.
 					const ctxAny = liveCtx as unknown as {
 						getContextUsage?: () =>
 							| {
@@ -499,8 +571,8 @@ export default function (pi: ExtensionAPI) {
 					const avg = sessionAverage(
 						cumTokens,
 						cumTimeMs,
-						tokensFromChars(chars),
-						activeMs,
+						streaming ? tokensFromChars(chars) : 0,
+						streaming ? activeMs : 0,
 					);
 					const tokLine =
 						`${theme.fg("dim", "tok/s ")}${gradientFg(live.toFixed(1), live)}` +
@@ -547,6 +619,16 @@ export default function (pi: ExtensionAPI) {
 	};
 
 	pi.on("session_start", (_e, ctx) => {
+		sessionGeneration++;
+		if (stopGitPoller) {
+			stopGitPoller();
+			stopGitPoller = null;
+		}
+		stopDirPoller();
+		stopIpPoller();
+		dirInFlight = false;
+		ipInFlight = false;
+		usageCache = null;
 		cumTokens = 0;
 		cumTimeMs = 0;
 		maxTokPerSec = 0;
@@ -614,6 +696,10 @@ export default function (pi: ExtensionAPI) {
 	// sin esto, el setInterval sobrevive al /reload y el viejo liveCtx queda
 	// stale → assertActive lanza dentro del timer y tumba el proceso.
 	pi.on("session_shutdown", () => {
+		sessionGeneration++;
+		dirInFlight = false;
+		ipInFlight = false;
+		usageCache = null;
 		if (stopGitPoller) {
 			stopGitPoller();
 			stopGitPoller = null;

@@ -36,8 +36,6 @@ assert.deepEqual(t.snapshot(99_000), {
 	respMs: 3_500,
 	toolsMs: 2_500,
 	totalMs: 7_000,
-	turns: 2,
-	toolCalls: 2,
 });
 
 // en vivo: respuesta/tool/run en vuelo suman now - start en el snapshot
@@ -51,8 +49,6 @@ assert.deepEqual(live.snapshot(1_100), {
 	respMs: 1_000,
 	toolsMs: 900,
 	totalMs: 1_100,
-	turns: 1,
-	toolCalls: 0,
 });
 assert.equal(live.active(), true);
 live.firstToken(600);
@@ -66,8 +62,6 @@ assert.deepEqual(live.snapshot(9_999), {
 	respMs: 1_100,
 	toolsMs: 100,
 	totalMs: 1_300,
-	turns: 1,
-	toolCalls: 1,
 });
 
 // turn_start sin message_end previo cierra la respuesta anterior (no la deja colgada)
@@ -79,6 +73,17 @@ assert.equal(cut.snapshot(1_000).respMs, 900);
 assert.equal(cut.snapshot(1_000).ttftMs, 0); // sin primer token no hay ttft
 assert.equal(cut.snapshot(1_000).ttftAvgMs, 0); // ni promedio
 
+// turno sin primer token no deja el ttft del turno anterior
+const stale = new ExecTimer();
+stale.startRun(0);
+stale.startTurn(100);
+stale.firstToken(600); // ttft 500
+stale.endResponse(700);
+stale.startTurn(800);
+stale.endResponse(900);
+assert.equal(stale.snapshot(1_000).ttftMs, 0);
+assert.equal(stale.snapshot(1_000).ttftAvgMs, 500);
+
 // reset limpia todo
 cut.reset();
 assert.deepEqual(cut.snapshot(500), {
@@ -87,8 +92,6 @@ assert.deepEqual(cut.snapshot(500), {
 	respMs: 0,
 	toolsMs: 0,
 	totalMs: 0,
-	turns: 0,
-	toolCalls: 0,
 });
 assert.equal(cut.active(), false);
 

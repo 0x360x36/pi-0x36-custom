@@ -16,8 +16,6 @@ export interface TimingSnapshot {
 	respMs: number;
 	toolsMs: number;
 	totalMs: number;
-	turns: number;
-	toolCalls: number;
 }
 
 export function formatDuration(ms: number): string {
@@ -42,8 +40,6 @@ export class ExecTimer {
 	ttftStart: number | null = null;
 	runStart: number | null = null;
 	inFlightTools = new Map<string, number>();
-	turns = 0;
-	toolCalls = 0;
 
 	reset(): void {
 		this.cumResp = 0;
@@ -56,8 +52,6 @@ export class ExecTimer {
 		this.ttftStart = null;
 		this.runStart = null;
 		this.inFlightTools.clear();
-		this.turns = 0;
-		this.toolCalls = 0;
 	}
 
 	// run = agent_start → agent_end (incluye respuesta + tools + overhead de pi)
@@ -76,7 +70,6 @@ export class ExecTimer {
 		if (this.respStart !== null) this.endResponse(now);
 		this.respStart = now;
 		this.ttftStart = now;
-		this.turns++;
 	}
 
 	// primer delta del asistente → ttft = turn_start → primer token; false si ya llegó
@@ -93,6 +86,8 @@ export class ExecTimer {
 		if (this.respStart === null) return;
 		this.cumResp += Math.max(0, now - this.respStart);
 		this.respStart = null;
+		// turno sin primer token: no deja el ttft del turno anterior
+		if (this.ttftStart !== null) this.ttft = 0;
 		this.ttftStart = null;
 	}
 
@@ -106,7 +101,6 @@ export class ExecTimer {
 		this.inFlightTools.delete(id);
 		if (durationMs !== undefined) this.cumTools += Math.max(0, durationMs);
 		else if (started !== undefined) this.cumTools += Math.max(0, now - started);
-		this.toolCalls++;
 	}
 
 	active(): boolean {
@@ -135,8 +129,6 @@ export class ExecTimer {
 			totalMs:
 				this.cumTotal +
 				(this.runStart !== null ? Math.max(0, now - this.runStart) : 0),
-			turns: this.turns,
-			toolCalls: this.toolCalls,
 		};
 	}
 }

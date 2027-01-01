@@ -4,9 +4,9 @@
  * El render vive en el footer de tok-per-second (cadena con bandera del país)
  * y el comando /ip en extensions/network-ip.ts.
  *
- * ponytail: un solo proveedor (ip-api.com) porque es el único gratis que da
- * país en el mismo request; si algún día molesta el límite de 45 req/min,
- * añadir un fallback y parsear cada formato por su cuenta.
+ * ponytail: un solo proveedor (ipwho.is, HTTPS) que da IP + país en un
+ * request; si algún día molesta el límite, añadir un fallback y parsear
+ * cada formato por su cuenta.
  */
 
 import { execFile } from "node:child_process";
@@ -16,8 +16,7 @@ import { promisify } from "node:util";
 
 export const IP_POLL_MS = 300_000; // 5 min — las IPs cambian poco
 export const IP_TIMEOUT_MS = 5000;
-export const IP_PROVIDER =
-	"http://ip-api.com/json/?fields=status,countryCode,query";
+export const IP_PROVIDER = "https://ipwho.is/";
 
 export type FetchLike = (
 	url: string,
@@ -48,7 +47,7 @@ export function flagEmoji(countryCode: string | null): string | null {
 	);
 }
 
-// JSON de ip-api; devuelve null si no es una IP válida (HTML, error, etc.).
+// JSON de ipwho.is; devuelve null si no es una IP válida (HTML, error, etc.).
 export function parseIpInfo(body: string): IpInfo | null {
 	let data: unknown;
 	try {
@@ -57,11 +56,11 @@ export function parseIpInfo(body: string): IpInfo | null {
 		return null;
 	}
 	if (typeof data !== "object" || data === null) return null;
-	const { status, query, countryCode } = data as Record<string, unknown>;
-	if (status !== "success") return null;
-	const ip = typeof query === "string" ? parseIp(query) : null;
+	const { success, ip: rawIp, country_code } = data as Record<string, unknown>;
+	if (success !== true) return null;
+	const ip = typeof rawIp === "string" ? parseIp(rawIp) : null;
 	if (!ip) return null;
-	const cc = typeof countryCode === "string" ? countryCode : null;
+	const cc = typeof country_code === "string" ? country_code : null;
 	return { ip, countryCode: cc && /^[A-Za-z]{2}$/.test(cc) ? cc.toUpperCase() : null };
 }
 
