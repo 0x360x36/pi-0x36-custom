@@ -1,5 +1,6 @@
 import {
 	accumulateActiveMs,
+	cacheHitColor,
 	estimateTokPerSec,
 	sessionAverage,
 	tokensFromChars,
@@ -41,6 +42,13 @@ assert.equal(estimateTokPerSec(1600, accumulateActiveMs(4000, 60_000)), 100);
 // un tick de red (<600ms) sigue siendo generación; un silencio de 1s no
 assert.equal(accumulateActiveMs(1000, 599), 1599);
 assert.equal(accumulateActiveMs(1000, 1000), 1000);
+// niveles del cache hit: más alto es mejor (espejo de usagePctColor 85/60)
+assert.equal(cacheHitColor(99.2), "success");
+assert.equal(cacheHitColor(85), "success");
+assert.equal(cacheHitColor(84.9), "warning");
+assert.equal(cacheHitColor(60), "warning");
+assert.equal(cacheHitColor(59.9), "error");
+
 // ancho visible: banderas/emoji y truncado por code point (sin romper surrogates)
 assert.equal(visibleWidth("🇨🇱 198.51.100.9"), 15);
 assert.equal(truncateToWidth("a📦b", 2, ""), "a");
@@ -69,11 +77,18 @@ try {
 	})) as typeof fetch;
 	const entries: any[] = [];
 	let getEntriesCalls = 0;
-	const theme = { fg: (_c: string, text: string) => text };
+	const fgCalls: Array<[string, string]> = [];
+	const theme = {
+		fg: (c: string, text: string) => {
+			fgCalls.push([c, text]);
+			return text;
+		},
+	};
+	let ctxPct = 0;
 	const ctx = {
 		cwd,
 		model: { id: "test-model", provider: "test", contextWindow: 1000 },
-		getContextUsage: () => ({ tokens: 0, contextWindow: 1000, percent: 0 }),
+		getContextUsage: () => ({ tokens: 0, contextWindow: 1000, percent: ctxPct }),
 		sessionManager: {
 			getSessionName: () => undefined,
 			getEntries: () => {
@@ -123,6 +138,24 @@ try {
 	lines = render();
 	assert.ok(lines[1].includes("↑150"));
 	assert.ok(lines[1].includes("$0.750"));
+
+	// niveles: contexto (verde <60, amarillo 60-85, rojo >=85) y CH al revés
+	assert.ok(fgCalls.some(([c, t]) => c === "success" && t === "0.0%/1.0k"));
+	ctxPct = 75;
+	render();
+	assert.ok(fgCalls.some(([c, t]) => c === "warning" && t === "75.0%/1.0k"));
+	ctxPct = 95;
+	render();
+	assert.ok(fgCalls.some(([c, t]) => c === "error" && t === "95.0%/1.0k"));
+	entries.push({
+		type: "message",
+		message: {
+			role: "assistant",
+			usage: { input: 5, output: 1, cacheRead: 95, cacheWrite: 0, cost: { total: 0 } },
+		},
+	});
+	render();
+	assert.ok(fgCalls.some(([c, t]) => c === "success" && t === "CH95.0%"));
 
 	// turno 1: 100 tok/s durante 1s; turno 2: 1000 tok/s durante 1s
 	now = 0;

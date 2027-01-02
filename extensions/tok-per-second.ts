@@ -29,6 +29,7 @@ import {
 	getDirSize,
 	sizeGradientFg,
 } from "./lib/dir-size.ts";
+import { usagePctColor } from "./lib/usage.ts";
 import {
 	fetchExternalIp,
 	formatNetworkChain,
@@ -295,6 +296,13 @@ function sumUsageEntries(entries: UsageEntry[]): {
 	return { totals, latestCacheHitRate };
 }
 
+/** Cache hit invertido: más alto es mejor (espejo de usagePctColor 85/60). */
+export function cacheHitColor(pct: number): "success" | "warning" | "error" {
+	if (pct >= 85) return "success";
+	if (pct >= 60) return "warning";
+	return "error";
+}
+
 export default function (pi: ExtensionAPI) {
 	let streaming = false; // hay un turno abierto (incluye tool execution)
 	let chars = 0;
@@ -505,18 +513,22 @@ export default function (pi: ExtensionAPI) {
 						(usageTotals.cacheRead > 0 || usageTotals.cacheWrite > 0) &&
 						latestCacheHitRate !== undefined
 					) {
-						statsParts.push(`CH${latestCacheHitRate.toFixed(1)}%`);
+						statsParts.push(
+							theme.fg(
+								cacheHitColor(latestCacheHitRate),
+								`CH${latestCacheHitRate.toFixed(1)}%`,
+							),
+						);
 					}
 					if (usageTotals.cost) statsParts.push(`$${usageTotals.cost.toFixed(3)}`);
 					const ctxPctDisplay =
 						contextPercent === "?"
 							? `?/${formatTokens(contextWindow)}`
 							: `${contextPercent}%/${formatTokens(contextWindow)}`;
-					let ctxStr: string;
-					if (contextPercentValue > 90) ctxStr = theme.fg("error", ctxPctDisplay);
-					else if (contextPercentValue > 70)
-						ctxStr = theme.fg("warning", ctxPctDisplay);
-					else ctxStr = ctxPctDisplay;
+					const ctxStr =
+						contextPercent === "?"
+							? ctxPctDisplay
+							: theme.fg(usagePctColor(contextPercentValue), ctxPctDisplay);
 					statsParts.push(ctxStr);
 
 					let statsLeft = statsParts.join(" ");
